@@ -45,19 +45,19 @@ function resize(){
  for(let i=0;i<15000;i++){b.fillStyle=rnd()<.5?'#0002':'#fff1';b.fillRect(rnd()*W,rnd()*H,rnd()*2,rnd()*3)}
 }
 resize();addEventListener('resize',resize);
-const map=['###############','#.............#','#....#...##...#','#....#........#','#.........#...#','#..##.#...#...#','#.....#.......#','#........##...#','#..#..........#','#....###..#...#','#.........#...#','#...#...#.....#','###############'];
+const map=['###############','#.............#','#....#...##...#','#....#........#','#.........#...#','#..##.#...#...#','#.....#.......#','#........##...#','#..#..........#','#....##..#....#','#.....#.......#','#.......#.....#','#....#..#.....#','#.....#.......#','#.......#.....#','#....#...#....#','###############'];
 // Cast one horizontal ray per column, then project the floor and ceiling by height.
 function render(u,w,z,offset,span){
  let key=[u,w,z,offset,span].join();if(key===cache)return;cache=key;
  let n=room.height=Math.min(800,H,Math.floor(660/Math.sqrt(span))),cols=room.width=Math.ceil(n*span)+2,img=r.createImageData(cols,n);
- let data=img.data,px=7.73+u,py=1.94-z,eye=1.45,f=n*.83,mid=n*(.5+w);
+ let data=img.data,px=7.48+u,py=1.94-z,eye=1.45,f=n*.83,mid=n*(.5+w);
  for(let x=0;x<cols;x++){
- let ray=(x/n+offset)/.83+.045,mx=Math.floor(px),my=1,step=ray<0?-1:1,sx=Math.abs(1/ray),tx=(ray<0?px-mx:mx+1-px)*sx,ty=2-py,d,side;
+ let ray=(x/n+offset)/.83+.012,mx=Math.floor(px),my=1,step=ray<0?-1:1,sx=Math.abs(1/ray),tx=(ray<0?px-mx:mx+1-px)*sx,ty=2-py,d,side;
  do{side=tx<ty;if(side){d=tx;tx+=sx;mx+=step}else{d=ty;ty++;my++}}while(map[my][mx]!='#');
  let a=side?py+d:px+ray*d;
  for(let y=0;y<n;y++){
  let h=eye+(mid-y)*d/f,wall=h>=0&&h<2.65,ceil=h>=2.65,t=wall?d:(ceil?2.65-eye:-eye)*f/(mid-y),X=px+ray*t,Y=py+t;
- let lx=(X+1.5)%3-1.5,ly=(Y+.4)%3-1.5,L=1/(1+lx*lx*.48+ly*ly*.38),light=.48+.71*L,red,green,blue;
+ let lx=(X+0.0)%3-1.5,ly=(Y+.4)%3-1.5,L=1/(1+lx*lx*.48+ly*ly*.38),light=.48+.71*L,red,green,blue;
  if(wall){
  let pat=Math.cos(a*44+1.7*Math.cos(h*21)),shade=(side?.72:1)*(.72+.26*Math.min(1,h*2))*(.89+.11*h/2.65);
  light*=shade*(pat>.38?.91:1)*(a*2%1<.014?.82:1);
@@ -77,7 +77,7 @@ function render(u,w,z,offset,span){
 function hint(s){let t=$('#tip');t.textContent=s;t.hidden=false;clearTimeout(timer);timer=setTimeout(()=>t.hidden=true,4300)}
 function reset(){dx=dy=ax=ay=0;base=last;track=null;initial=0}
 function orient(e){
- if(mode!==1||e.alpha==null||e.beta==null)return;
+ if(mode!==1||e.beta==null)return;
  let A=e.alpha*Math.PI/180,B=e.beta*Math.PI/180,C=e.gamma*Math.PI/180,
  x=-Math.cos(A)*Math.sin(C)-Math.sin(A)*Math.sin(B)*Math.cos(C),
  y=-Math.sin(A)*Math.sin(C)+Math.cos(A)*Math.sin(B)*Math.cos(C);
@@ -133,7 +133,7 @@ function detect(data,n,m,anchor,flip=false){
  let center=chain[chain.length>>1],dist=Math.abs(center.c-anchor.x)/n,
  vertical=Math.max(0,chain[0].y-anchor.y,anchor.y-chain.at(-1).y)/m;
  let width=median(chain.map(p=>p.w)),length=chain.at(-1).y-chain[0].y;
- if(length<width*(anchor.w?1.04:2.1)||vertical>(anchor.w ? .14 : .29))continue;
+ if(length<width*(anchor.w ? .61:1.65)||vertical>(anchor.w ? .14 : .29))continue;
  let error=median(chain.map(p=>Math.abs(p.w-width)));
  if(error>width*.32+1)continue;
  let score=chain.length/rows.length+Math.min(center.contrast,100)/380-dist*2-vertical*2-error/width*.45;
@@ -152,48 +152,74 @@ function findGap(data,n,m,point,old){
  }
  return list.sort((a,b)=>b.score-a.score)[0]
 }
+// Fit both physical edges together. Ignore short local defects and hold still coordinates.
 function contour(a,scale){
- let arr=a.chain,out=[];
- for(let i=0;i<=40;i++){
- let j=Math.round(i*(arr.length-1)/40),local=arr.slice(Math.max(0,j-2),j+3);
- out.push([(median(local.map(p=>p.l))+1.5)*scale,(median(local.map(p=>p.r))-.1)*scale,arr[j].y*scale])
+ const p=a.chain, start=p[0].y,end=p.at(-1).y,span=end-start;
+ function edge(key,inset){
+ let slopes=[];
+ for(let i=0;i<p.length/2;i++){
+ let j=i+Math.floor(p.length/2);
+ if(j<p.length)slopes.push((p[j][key]-p[i][key])/(p[j].y-p[i].y))
  }
- return out
+ let slope=median(slopes),origin=median(p.map(q=>q[key]-slope*(q.y-start)))+inset;
+ return [origin,origin+span*slope]
+ }
+ let l=edge('l',1.45),r=edge('r',-.25);
+ return [[l[0]*scale,r[0]*scale,start*scale],[l[1]*scale,r[1]*scale,end*scale]]
+}
+const smooth=x=>clamp(x)**2*(3-2*clamp(x));
+function steady(old,next,band){
+ let d=next-old,size=Math.abs(d);
+ if(size<=band)return old;
+ return old+Math.sign(d)*(size-band*.65)*(.17+.79*smooth((size-band)/(band*4)))
 }
 function update(a,t,n,m,tapped){
  if(!a){
  if(!track)return;
- // Keep a lost seam through brief exposure and focus changes. Fade on departure.
  let age=t-seen,rotation=Math.hypot(ax-track.yaw,ay-track.pitch);
- let fade=clamp((age-(focused?820:380))/640+Math.max(0,rotation-.06)*4);
+ let fade=clamp((age-(focused?820:420))/590+Math.max(0,rotation-.06)*4);
  opacity=track.alpha*(1-fade);
  if(fade>=1){track=null;opacity=0;focused=false;return}
  return track.lines
  }
- let points=contour(a,W/n),dt=Math.min(120,t-seen),side=Math.min(n,m);
+ let scale=W/n,points=contour(a,scale),dt=Math.min(120,t-seen),side=Math.min(n,m);
+ let pitch=last?.[1]??0;
  if(!track){
  initial=a.w;began=t;still=0;focused=false;base=last;ax=ay=0;opacity=0
  }else{
- let drift=Math.abs(a.x-track.x)/side,weight=drift<.012?.28:.8;
- for(let j=0;j<points.length;j++)for(let i=0;i<3;i++){
- let d=points[j][i]-track.lines[j][i];
- points[j][i]=track.lines[j][i]+d*(Math.abs(d)>W*.028?.88:weight)
- }
- a.w=track.w*.64+a.w*.36;
+ let drift=Math.abs(a.x-track.x)/side;
+ for(let j=0;j<2;j++)for(let i=0;i<3;i++)
+ points[j][i]=steady(track.lines[j][i],points[j][i],(i===2?5:2.15)*scale);
+ pitch=steady(track.level,pitch,.016);
  still=Math.max(0,still+(drift<.022?dt:-dt*2))
  }
  let across=a.flip?m:n,along=a.flip?n:m;
- let aligned=Math.abs(a.x/across-.5)<.135&&a.chain[0].y<along*.59&&a.chain.at(-1).y>along*.41;
- if(tapped||(still>650&&a.w>initial*1.32)||(aligned&&still>2300))focused=true;
- let desired=focused ? .99 : .16*clamp((t-began-500)/750)*clamp(still/500);
- opacity+=(desired-opacity)*(1-Math.exp(-dt/(focused?240:390)));
- horizontal=a.flip;seen=t;track={...a,lines:points,alpha:opacity,yaw:ax,pitch:ay};
+ a.w=Math.max(2,((points[0][1]-points[0][0]+points[1][1]-points[1][0])/scale)/2+1.7);
+ a.x=(points[0][0]+points[0][1]+points[1][0]+points[1][1])/(4*scale);
+ let aligned=Math.abs(a.x/across-.5)<.155&&a.chain[0].y<along*.59&&a.chain.at(-1).y>along*.41;
+ let ratio=a.w/initial,wide=a.w/side,desired;
+ // Use the elevation of the sightline to the opening, not just phone tilt.
+ let down=Math.atan((a.x/m-.5)/.83)-pitch;
+ let floorGap=a.flip&&Math.abs(points[1][0]-points[0][0])<.77*(points[1][2]-points[0][2]);
+ if(floorGap){
+ let level=last?smooth((.57-down)/.34):smooth((.78-a.x/m)/.23);
+ let open=Math.max(smooth((wide-.034)/.103),smooth((ratio-1.04)/.78));
+ let interest=Math.max(open,(aligned&&last) ? .86 : 0,tapped ? .96 : 0);
+ if(level>.62&&interest>.56&&(still>275||tapped||ratio>1.3))focused=true;
+ if(level<.17)focused=false;
+ desired=level*(focused ? .995:.035*open);
+ }else{
+ if(tapped||(still>400&&ratio>1.26)||(aligned&&still>2100))focused=true;
+ desired=focused ? .99:.105*clamp((t-began-500)/750)*clamp(still/500)
+ }
+ opacity+=(desired-opacity)*(1-Math.exp(-dt/(desired>opacity?210:145)));
+ horizontal=a.flip;seen=t;track={...a,lines:points,alpha:opacity,yaw:ax,pitch:ay,level:pitch,floorGap};
  if(focused)$('#tip').hidden=true;
  return points
 }
 function camera(t){
  if(!v.videoWidth||v.readyState<2)return;
- if(t-scanTime<60)return track?.lines;
+ if(t-scanTime<42)return track?.lines;
  scanTime=t;
  let n=Math.round(480*W/Math.max(W,H)),m=Math.round(480*H/Math.max(W,H)),k=Math.max(n/v.videoWidth,m/v.videoHeight);
  if(scan.width!==n||scan.height!==m){scan.width=n;scan.height=m}
@@ -213,7 +239,7 @@ function camera(t){
  return update(a,t,n,m,picked)
 }
 function demo(t){
- let gap=mode?(.083+dy*.31):.21,center=(horizontal?H*.58:W/2)+(mode?dx*.09:0)*S;
+ let gap=mode?(horizontal ? .036+dy*.51:.083+dy*.41):.21,center=horizontal?H*(.74-dy*.24):W/2+(mode?dx*.09:0)*S;
  let left=center-gap*S/2,right=center+gap*S/2;
  g.drawImage(bg,0,0);g.save();if(horizontal)g.transform(0,1,1,0,0,0);
  let length=horizontal?W:H;
@@ -228,21 +254,34 @@ function demo(t){
 function draw(t){
  requestAnimationFrame(draw);if(t-prev<(mode===1?45:35))return;prev=t;
  g.clearRect(0,0,W,H);
- let lines=mode===1?camera(t):demo(t),alpha=mode===1?opacity:1;
+ let lines=mode===1?camera(t):demo(t),alpha=mode===1?opacity:horizontal?smooth((dy-.16)/.45):1;
  if(gain)gain.gain.setTargetAtTime(sound&&lines ? .014*alpha*alpha : 0,ac.currentTime,.1);
- if(!lines||alpha<.005)return;
+ if(!lines)return;
+ // The edge itself never shifts with the pulse. Only the faint light changes.
+ if(horizontal&&alpha<.85&&(mode===2||track?.floorGap)){
+ let strength=mode===2?1:smooth((t-began-370)/600)*clamp(1-(t-seen-240)/400);
+ let [a,b]=lines;
+ g.save();g.globalAlpha=strength*(1-alpha)*(.105+.095*Math.pow(.5+.5*Math.sin(t*.004),4));
+ g.lineWidth=Math.max(1,Math.min(W,H)*.003);g.strokeStyle='#ffe4a1';
+ g.shadowColor='#ffd27c';g.shadowBlur=g.lineWidth*2;
+ g.beginPath();g.moveTo(a[2],a[0]);g.lineTo(b[2],b[0]);g.stroke();g.restore()
+ }
+ if(alpha<.005)return;
  let lo=Math.min(...lines.map(p=>p[0])),hi=Math.max(...lines.map(p=>p[1]));
  let top=lines[0][2],bottom=lines.at(-1)[2],lateral=horizontal?top:lo,right=horizontal?bottom:hi;
- let ratio=mode===1?track.w/initial:1+dy*4,dist=Math.min(.91,.74/ratio);
+ let ratio=mode===1?track.w/initial:1+dy*3,dist=Math.min(.91,.74/ratio);
+ let zoom=1+.6*smooth((ratio-1)/2.25);
  let center=(lateral+right)/2,angle=mode===1?limit(ax,.68):mode?dx*.48:.09*Math.sin(t*.0006);
  let slope=(center-W/2)/(.83*H)+angle;
  let u=limit(-dist*slope,.86);
- render(Math.round(u*100)/100,Math.round(limit(ay+(horizontal?((lo+hi)/2/H-.5)*.85:0),.4)*70)/70,Math.round(dist*100)/100,Math.round(((lateral-W/2)/H+angle*.83)*400)/400,Math.ceil((right-lateral)/H*200)/200);
+ render(Math.round(u*100)/100,Math.round(limit(horizontal?((lo+hi)/2/H-.5)*.9:ay,.4)*240)/240,Math.round(dist*100)/100,Math.round(((lateral-W/2)/H+angle*.83)*400)/400,Math.ceil((right-lateral)/H*200)/200);
  g.save();g.globalAlpha=alpha;g.beginPath();if(horizontal)g.transform(0,1,1,0,0,0);
  for(let [l,,y] of lines)g.lineTo(l,y);
  for(let i=lines.length-1;i>=0;i--)g.lineTo(lines[i][1],lines[i][2]);
  g.closePath();g.clip();
- if(horizontal)g.transform(0,1,1,0,0,0);g.drawImage(room,lateral,0,room.width*H/room.height,H);
+ if(horizontal)g.transform(0,1,1,0,0,0);let pivot=horizontal?(lo+hi)/2:H/2;
+ g.translate(center,pivot);g.scale(zoom,zoom);g.translate(-center,-pivot);
+ g.drawImage(room,lateral,0,room.width*H/room.height,H);g.setTransform(1,0,0,1,0,0);
  if(horizontal)g.transform(0,1,1,0,0,0);let shade=g.createLinearGradient(lo,0,hi,0);
  for(let [p,a] of [[0,.83],[.055,.22],[.18,.03],[.82,.03],[.945,.24],[1,.85]])shade.addColorStop(p,'rgba(22,14,6,'+a+')');
  g.fillStyle=shade;g.fillRect(lo,0,hi-lo,horizontal?W:H);g.restore()
@@ -256,12 +295,12 @@ c.onpointerdown=e=>{
 };
 c.onpointermove=e=>{if(drag){dx=limit(drag[2]+(drag[0]-e.clientX)*3/innerWidth);dy=Math.max(0,limit(drag[3]+(drag[1]-e.clientY)*2/innerHeight))}};
 c.onlostpointercapture=()=>drag=null;
-$('#turn').onclick=()=>{horizontal=!horizontal;dx=dy=0;$('#turn').textContent=horizontal?'縦の隙間':'横の隙間'};
+$('#turn').onclick=()=>{horizontal=!horizontal;dx=dy=0;hint(horizontal?'上になぞって、目線を下げる':'上になぞって近づく');$('#turn').textContent=horizontal?'縦の隙間':'横の隙間'};
 function enter(m){
  mode=m;$('#home').hidden=true;$('#play').hidden=false;reset();target=null;horizontal=false;opacity=0;focused=false;
  $('#turn').hidden=m!==2;$('#turn').textContent='横の隙間';
  if(m===2)hint('上になぞって近づく・左右でのぞく');
- else{hint('気になる隙間をじっと見るか、タップ');addEventListener('deviceorientation',orient)}
+ else{hint('隙間と同じ高さからのぞいてみてください');addEventListener('deviceorientation',orient)}
 }
 let attempt=0;
 function stop(){
