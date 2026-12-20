@@ -4,9 +4,9 @@
 *{box-sizing:border-box;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
 body{margin:0;background:#101110;color:#f6f3e7;font:14px system-ui;overflow:hidden;touch-action:none}
 video,canvas,main{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
-main{text-align:center;pointer-events:none;background:linear-gradient(#05060570,transparent 28%,transparent 63%,#060704dc)}
+main{text-align:center;pointer-events:none;background:linear-gradient(#050605e8,transparent 31%,transparent 63%,#060704fa)}
 header,footer,nav{position:absolute;left:0;right:0}
-header{top:max(6%,env(safe-area-inset-top))}
+header{text-shadow:0 2px 10px #000;top:max(6%,env(safe-area-inset-top))}
 h1{font:400 clamp(35px,6vh,68px) "Yu Mincho","Hiragino Mincho ProN",serif;letter-spacing:.42em;text-indent:.42em;margin:0 0 9px}
 small{font:11px monospace;letter-spacing:6px;color:#efd790;padding-left:6px}
 footer{bottom:max(4%,env(safe-area-inset-bottom));width:min(82%,338px);margin:auto}
@@ -15,7 +15,7 @@ button:active{transform:scale(.96)}
 #start{background:#f6d986;color:#211d13;width:100%;font-weight:bold;letter-spacing:2px;height:52px;display:flex;align-items:center;justify-content:center;gap:12px}
 #demo{background:none;border:0;font-size:13px}
 p{font-size:12px;text-shadow:0 1px 4px black;letter-spacing:1px}
-nav{bottom:max(4%,env(safe-area-inset-bottom));display:flex;gap:10px;justify-content:center}
+nav{justify-content:flex-end!important;padding-right:16px;bottom:max(4%,env(safe-area-inset-bottom));display:flex;gap:10px;justify-content:center}
 #exit{position:absolute;top:max(20px,env(safe-area-inset-top));right:18px;width:46px;padding:0;font-size:22px}
 #tip{position:absolute;top:max(24px,env(safe-area-inset-top));left:14px;background:#10120fad;padding:10px 14px;border-radius:24px;margin:0;max-width:calc(100% - 84px)}
 [hidden]{display:none!important}
@@ -23,19 +23,19 @@ nav{bottom:max(4%,env(safe-area-inset-bottom));display:flex;gap:10px;justify-con
 </style>
 <video muted autoplay playsinline></video><canvas></canvas>
 <main id="home"><header><h1>狭間</h1><small>HAZAMA</small></header>
-<footer><p id="msg">壁の裂け目から、向こう側をのぞく。</p>
+<footer><p id="msg">少し開いた扉の隙間に、カメラを向ける。</p>
 <button id="start"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 7H7L9 4H15L17 7H22V20H2Z"/><circle cx="12" cy="13" r="4"/></svg>カメラで探す</button>
-<button id="demo">カメラなしで試す　→</button></footer></main>
+<button id="demo">扉のデモを試す　→</button></footer></main>
 <main id="play" hidden><p id="tip" role="status"></p><button id="exit" aria-label="終了">×</button>
-<nav><button id="spawn">隙間を開く</button><button id="zoom">近づく</button><button id="audio">音 OFF</button></nav></main>
+<button id="audio">音 OFF</button></nav></main>
 <script>
 'use strict';
 const $=s=>document.querySelector(s), c=$('canvas'),g=c.getContext('2d'), v=$('video'),room=document.createElement('canvas'),r=room.getContext('2d'),bg=document.createElement('canvas'),b=bg.getContext('2d');
-let W,H,S,mode=0,near=false,dx=0,dy=0,ax=0,ay=0,base=null,last=null,stream,openAt=0,closeAt=0,next=0,ox=0,oy=0,seed=12,cache='',timer,ac,gain,sound=false;
+let W,H,S,mode=0,dx=0,dy=0,ax=0,ay=0,base=null,last=null,stream,track=null,initial=0,seed=12,cache='',timer,ac,gain,sound=false;
 const rnd=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296),limit=(n,m=1)=>Math.max(-m,Math.min(m,n));
 function resize(){
  let k=Math.min(devicePixelRatio,1500/Math.max(innerWidth,innerHeight));
- W=c.width=bg.width=innerWidth*k;H=c.height=bg.height=innerHeight*k;S=Math.min(W*1.46,H);cache='';
+ W=c.width=bg.width=innerWidth*k;H=c.height=bg.height=innerHeight*k;S=Math.min(W*1.46,H);cache='';track=null;
  const img=b.createImageData(W,H),a=img.data;seed=621;
  for(let y=0,i=0;y<H;y++)for(let x=0;x<W;x++){
  let X=(x-W/2)/S,Y=(y-H*.46)/S,l=18+36*Math.exp(-8*(X*X+Y*Y))+10*(rnd()-.5)+4*Math.sin(x*.027+Math.sin(y*.012))+2*Math.sin(y*.041+x*.093);
@@ -47,12 +47,12 @@ function resize(){
 resize();addEventListener('resize',resize);
 const map=['###############','#.............#','#....#...##...#','#....#........#','#.........#...#','#..##.#...#...#','#.....#.......#','#........##...#','#..#..........#','#....###..#...#','#.........#...#','#...#...#.....#','###############'];
 // Cast one horizontal ray per column, then project the floor and ceiling by height.
-function render(u,w,z){
- let key=[u,w,z].join();if(key===cache)return;cache=key;
- let n=room.width=Math.min(560,Math.ceil(S*.65)),img;room.height=n;img=r.createImageData(n,n);
- let data=img.data,px=7.65+u*.78,py=1.26+z*.5,eye=1.43-w*.55,f=n*(.52+z*.2),mid=n*(.5+w*.16);
- for(let x=0;x<n;x++){
- let ray=(x-n*.5)/f-u*.36+.055,mx=Math.floor(px),my=1,step=ray<0?-1:1,sx=Math.abs(1/ray),tx=(ray<0?px-mx:mx+1-px)*sx,ty=2-py,d,side;
+function render(u,w,z,offset,span){
+ let key=[u,w,z,offset,span].join();if(key===cache)return;cache=key;
+ let n=room.height=Math.min(800,H),cols=room.width=Math.ceil(n*span)+2,img=r.createImageData(cols,n);
+ let data=img.data,px=7.73+u,py=1.94-z,eye=1.45,f=n*.83,mid=n*(.5+w);
+ for(let x=0;x<cols;x++){
+ let ray=(x/n+offset)/.83+.045,mx=Math.floor(px),my=1,step=ray<0?-1:1,sx=Math.abs(1/ray),tx=(ray<0?px-mx:mx+1-px)*sx,ty=2-py,d,side;
  do{side=tx<ty;if(side){d=tx;tx+=sx;mx+=step}else{d=ty;ty++;my++}}while(map[my][mx]!='#');
  let a=side?py+d:px+ray*d;
  for(let y=0;y<n;y++){
@@ -68,19 +68,14 @@ function render(u,w,z){
  red=181*tile;green=173*tile;blue=139*tile;
  if(Math.abs(lx)<.51&&Math.abs(ly)<.26){red=green=blue=Math.abs(lx)>.485||Math.abs(ly)>.235?65:330}
  }else{red=145;green=119;blue=72;light*=.81+.13*Math.cos(X*8)*Math.sin(Y*7)}
- let i=(x+y*n)*4,noise=(((x*173+y*137)^Math.imul(x+13,y+9)*12345)&31)-16;
+ let i=(x+y*cols)*4,noise=(((Math.floor(X*213)*173+Math.floor(Y*213)*137)^Math.imul(Math.floor(X*58)+13,Math.floor((Y+h)*83)+9)*12345)&31)-16;
  light*=1/(1+t*t*.009);noise*=wall?.42:ceil?.25:.95;
  data[i]=red*light+noise;data[i+1]=green*light+noise;data[i+2]=blue*light+noise;data[i+3]=255
  }}
  r.putImageData(img,0,0)
 }
 function hint(s){let t=$('#tip');t.textContent=s;t.hidden=false;clearTimeout(timer);timer=setTimeout(()=>t.hidden=true,4300)}
-function reset(){near=false;$('#zoom').textContent='近づく';dx=dy=ax=ay=0;base=last}
-function show(random=false){
- reset();openAt=performance.now();closeAt=openAt+(mode===1?22000+Math.random()*18000:Infinity);next=closeAt+13000+Math.random()*26000;
- ox=random?(Math.random()-.5)*.36:0;oy=random?(Math.random()-.5)*.15:0;
- $('#spawn').textContent='中央に戻す';hint('指でなぞって奥をのぞく')
-}
+function reset(){dx=dy=ax=ay=0;base=last;track=null;initial=0}
 function orient(e){
  if(mode!==1||e.alpha==null||e.beta==null)return;
  let A=e.alpha*Math.PI/180,B=e.beta*Math.PI/180,C=e.gamma*Math.PI/180,
@@ -91,45 +86,118 @@ function orient(e){
  let p=Math.atan2(Math.sin(yaw),Math.cos(yaw)),q=last[1]-base[1];
  ax=limit(p*Math.cos(rot)+q*Math.sin(rot),2);ay=limit(q*Math.cos(rot)-p*Math.sin(rot),2)
 }
-let pointer;
-c.onpointerdown=e=>{pointer=[e.clientX,e.clientY,dx,dy];c.setPointerCapture(e.pointerId)};
-c.onpointermove=e=>{if(!pointer)return;dx=limit(pointer[2]+(e.clientX-pointer[0])*3/innerWidth);dy=limit(pointer[3]+(e.clientY-pointer[1])*3/innerHeight)};
-c.onlostpointercapture=()=>pointer=null;
-let U=0,V=0,Z=0,prev=0;
-function draw(t){
- requestAnimationFrame(draw);if(t-prev<32)return;prev=t;
- if(mode===1&&t>=next)show(true);
- let active=!mode?1:Math.max(0,Math.min(1,(t-openAt)/1150,(closeAt-t)/1600));
- if(!active&&mode)$('#spawn').textContent='隙間を開く';
- if(mode===1)g.clearRect(0,0,W,H);else g.drawImage(bg,0,0);
- U+=.24*(limit(dx+ax*2+(mode?0:.19*Math.sin(t*.00052)))-U);V+=.24*(limit(dy+ay*2)-V);Z+=.18*(Number(near)-Z);
- let size=S*(mode?.79+Z*.6:.64),X=W*(.5+ox)-ax*S*.81,Y=H*((mode?.48:.45)+oy)+ay*S*.81;
- if(gain)gain.gain.setTargetAtTime(sound&&mode?active*.017*Math.max(0,1-Math.abs(ax))* (1+Z):0,ac.currentTime,.09);
- if(!active||X<-size||X>W+size)return;
- render(Math.round(U*70)/70,Math.round(V*60)/60,Math.round(Z*20)/20);
- g.save();g.translate(X,Y);g.scale(size,size);seed=49;
- let path=new Path2D(),left=[],right=[];
- for(let i=0;i<=124;i++){
- let j=i/124,y=(j-.5)*.78* Math.sqrt(active),mid=.095-j*.19+.022*Math.sin(j*14)+.012*Math.sin(j*39)+.006*(rnd()-.5),
- width=active*(.148+.013*Math.sin(23*j)+.009*Math.cos(j*53)+.012*rnd())*Math.pow(Math.sin(j*Math.PI),.85);
- left.push([mid-width,y]);right.push([mid+width,y])
+const scan=document.createElement('canvas'),ctx=scan.getContext('2d',{willReadFrequently:true});
+const median=a=>a.sort((a,b)=>a-b)[a.length>>1];
+let target=null,drag,prev=0,miss=0;
+// A dark band must be bounded by two brighter edges on consecutive scanlines.
+function detect(data,n,m,anchor){
+ const rows=[],minWidth=Math.max(3,n*.009),maxWidth=n*.53;
+ for(let y=3;y<m-3;y+=4){
+ let bands=[],line=new Float32Array(n);
+ for(let x=0;x<n;x++){
+ let i=4*(y*n+x);line[x]=(data[i]+2*data[i+1]+data[i+2])*.25
  }
- for(let [x,y] of left.concat(right.reverse()))path.lineTo(x,y);path.closePath();
- g.lineJoin='round';g.lineWidth=.009;g.strokeStyle='#100f09';g.shadowBlur=size*.045;g.shadowColor='#ffd46eaa';g.stroke(path);g.shadowBlur=0;
- g.lineWidth=.002;g.strokeStyle='#ffeab5';g.stroke(path);
- g.save();g.clip(path);g.drawImage(room,-.5,-.5,1,1);g.shadowBlur=size*.02;g.shadowColor='#201000';g.lineWidth=.009;g.strokeStyle='#1f1405';g.stroke(path);g.restore();
- for(let i=0;i<66;i++){let j=rnd(),x=(rnd()-.5)*.57,y=((j-t*.000024)%1+1)%1-.5;
- g.fillStyle='rgba(255,226,154,'+active*(.35+.32*Math.cos(i+t*.001))+')';g.fillRect(x,y,.0018,.0018)}
- g.restore()
+ let left=-1;
+ for(let x=2;x<n-2;x++){
+ let d=(line[x]+line[x+1]-line[x-1]-line[x-2])*.5;
+ if(d<-18&&(left<0||line[x-2]>line[left-2]+6))left=x;
+ if(left<0)continue;
+ if(x-left>maxWidth){left=-1;continue}
+ if(d>16&&x-left>=minWidth){
+ let dark=line[(left+x)>>1],contrast=Math.min(line[left-2],line[x+1])-dark;
+ if(contrast>23&&dark<143){
+ bands.push({y,l:left,r:x,c:(left+x)/2,w:x-left,contrast});left=-1
+ }
+ }
+ }
+ rows.push(bands)
+ }
+ let best=null,top=-Infinity;
+ for(let k=0;k<rows.length;k+=3)for(let a of rows[k].slice(0,20)){
+ if(Math.abs(a.c-anchor.x)>n*(anchor.w ? .17 : .23))continue;
+ if(anchor.w&&(a.w/anchor.w>1.85||a.w/anchor.w<.53))continue;
+ let chain=[a];
+ for(let dir of [-1,1]){
+ let p=a,gap=0;
+ for(let j=k+dir;j>=0&&j<rows.length&&gap<3;j+=dir){
+ let next=null,err=Infinity;
+ for(let q of rows[j]){
+ let e=Math.abs(q.c-p.c)+Math.abs(q.w-p.w)*.65;
+ if(e<err&&e<4+gap*2+p.w*.08){next=q;err=e}
+ }
+ if(next){chain.push(next);p=next;gap=0}else gap++
+ }}
+ if(chain.length<Math.max(7,rows.length*.14))continue;
+ chain.sort((a,b)=>a.y-b.y);
+ let center=chain[chain.length>>1],dist=Math.abs(center.c-anchor.x)/n,
+ vertical=Math.max(0,chain[0].y-anchor.y,anchor.y-chain.at(-1).y)/m;
+ let score=chain.length/rows.length+Math.min(center.contrast,100)/400-dist*3-vertical*3;
+ if(score>top){top=score;best={x:center.c,y:center.y,w:median(chain.map(p=>p.w)),chain}}
+ }
+ return best
+}
+function camera(){
+ if(!v.videoWidth)return;
+ let n=300,m=Math.round(n*H/W),k=Math.max(n/v.videoWidth,m/v.videoHeight);
+ if(scan.width!==n||scan.height!==m){scan.width=n;scan.height=m}
+ ctx.drawImage(v,(n-k*v.videoWidth)/2,(m-k*v.videoHeight)/2,k*v.videoWidth,k*v.videoHeight);
+ let a=detect(ctx.getImageData(0,0,n,m).data,n,m,track||target||{x:n/2,y:m/2});
+ if(!a){if(++miss>5){track=null;initial=0}return}
+ if(!track){initial=a.w;base=last;ax=ay=0;$('#tip').hidden=true}
+ miss=0;track=a;target=null;
+ let s=W/n;
+ return a.chain.map((p,i,arr)=>{
+ let local=arr.slice(Math.max(0,i-2),i+3);
+ return [s*(median(local.map(q=>q.l))+1),s*(median(local.map(q=>q.r))-1),p.y*s]
+ })
+}
+function demo(t){
+ let gap=mode?(.083+dy*.31):.21,center=W/2+(mode?dx*.09:0)*S;
+ let left=center-gap*S/2,right=center+gap*S/2;
+ g.drawImage(bg,0,0);g.fillStyle='#171510';g.fillRect(left,0,right-left,H);
+ for(let [x,sign] of [[left,-1],[right,1]]){
+ let grad=g.createLinearGradient(x,0,x+sign*S*.32,0);
+ for(let [stop,col] of [[0,'#0c0905'],[.018,'#584431'],[.035,'#251e16'],[.04,'#ab956f'],[.05,'#4a4336'],[.13,'#292820'],[.15,'#161714'],[.157,'#504d41'],[.22,'#302f29'],[1,'#15171400']])grad.addColorStop(stop,col);
+ g.fillStyle=grad;g.fillRect(x,0,sign*S*.32,H);
+ }
+ return [[left, right,0],[left,right,H]]
+}
+function draw(t){
+ requestAnimationFrame(draw);if(t-prev<(mode===1?45:35))return;prev=t;
+ g.clearRect(0,0,W,H);
+ let lines=mode===1?camera():demo(t);
+ if(gain)gain.gain.setTargetAtTime(sound&&lines ? .014 : 0,ac.currentTime,.1);
+ if(!lines)return;
+ let lo=Math.min(...lines.map(p=>p[0])),hi=Math.max(...lines.map(p=>p[1]));
+ let ratio=mode===1?track.w/initial:1+dy*4,dist=Math.min(.91,.74/ratio);
+ let center=(lo+hi)/2,angle=mode===1?limit(ax,.68):mode?dx*.48:.09*Math.sin(t*.0006);
+ let slope=(center-W/2)/(.83*H)+angle;
+ let u=limit(-dist*slope,.86);
+ render(Math.round(u*100)/100,Math.round(limit(ay,.32)*70)/70,Math.round(dist*100)/100,Math.round(((lo-W/2)/H+angle*.83)*400)/400,Math.ceil((hi-lo)/H*200)/200);
+ g.save();g.beginPath();
+ for(let [l,,y] of lines)g.lineTo(l,y);
+ for(let i=lines.length-1;i>=0;i--)g.lineTo(lines[i][1],lines[i][2]);
+ g.closePath();g.clip();
+ g.drawImage(room,lo,0,room.width*H/room.height,H);
+ let shade=g.createLinearGradient(lo,0,hi,0);
+ for(let [p,a] of [[0,.83],[.055,.22],[.18,.03],[.82,.03],[.945,.24],[1,.85]])shade.addColorStop(p,'rgba(22,14,6,'+a+')');
+ g.fillStyle=shade;g.fillRect(lo,0,hi-lo,H);g.restore()
 }
 requestAnimationFrame(draw);
+c.onpointerdown=e=>{
+ if(mode===1){track=null;target={x:e.clientX*300/innerWidth,y:e.clientY*300/innerWidth};hint('暗い縦の隙間を中央に合わせてください');return}
+ if(mode===2){drag=[e.clientX,e.clientY,dx,dy];c.setPointerCapture(e.pointerId)}
+};
+c.onpointermove=e=>{if(drag){dx=limit(drag[2]+(drag[0]-e.clientX)*3/innerWidth);dy=Math.max(0,limit(drag[3]+(drag[1]-e.clientY)*2/innerHeight))}};
+c.onlostpointercapture=()=>drag=null;
 function enter(m){
- mode=m;$('#home').hidden=true;$('#play').hidden=false;reset();
- if(m===2)show();else{next=performance.now()+3000+Math.random()*4000;closeAt=0;$('#spawn').textContent='隙間を開く';hint('その場で壁に向けて、少し待ってください');addEventListener('deviceorientation',orient)}
+ mode=m;$('#home').hidden=true;$('#play').hidden=false;reset();target=null;
+ if(m===2)hint('上になぞって近づく・左右でのぞく');
+ else{hint('暗い縦の隙間を中央に合わせるか、タップ');addEventListener('deviceorientation',orient)}
 }
 let attempt=0;
 function stop(){
- attempt++;sound=false;$("#audio").textContent="音 OFF";stream?.getTracks().forEach(t=>t.stop());v.srcObject=null;stream=null;mode=0;removeEventListener('deviceorientation',orient);last=null;reset();ox=oy=0;$('#home').hidden=false;$('#play').hidden=true;$('#start').disabled=false;ac?.suspend()
+ attempt++;sound=false;$("#audio").textContent="音 OFF";stream?.getTracks().forEach(t=>t.stop());v.srcObject=null;stream=null;mode=0;removeEventListener('deviceorientation',orient);last=null;reset();$('#home').hidden=false;$('#play').hidden=true;$('#start').disabled=false;ac?.suspend()
 }
 $('#start').onclick=async()=>{
  let id=++attempt;$('#start').disabled=true;
@@ -143,8 +211,6 @@ $('#start').onclick=async()=>{
 };
 $('#demo').onclick=()=>{stop();enter(2)};
 $('#exit').onclick=stop;addEventListener('pagehide',stop);document.addEventListener('visibilitychange',()=>{if(document.hidden&&stream)stop()});
-$('#spawn').onclick=()=>show();
-$('#zoom').onclick=()=>{if(performance.now()>=closeAt-1600)show();near=!near;$('#zoom').textContent=near?'離れる':'近づく'};
 $('#audio').onclick=()=>{
  if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)();gain=ac.createGain();gain.gain.value=0;gain.connect(ac.destination);
  for(let f of [60,120,121.2,240]){let o=ac.createOscillator();o.frequency.value=f;o.connect(gain);o.start()}}
