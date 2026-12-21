@@ -59,11 +59,11 @@ nav{gap:5px}nav button{padding:0 12px}
 <g fill="#ffe4d1"><circle cx="79" cy="290" r="1.6"/><circle cx="350" cy="95" r="1.2"/><circle cx="133" cy="61" r="1.5"/><circle cx="324" cy="304" r="2"/><circle cx="393" cy="266" r="1.4"/><circle cx="47" cy="410" r="2"/><circle cx="260" cy="525" r="2"/></g>
 </svg>
 <header><h1>幻想日和</h1><small>GENSŌ BIYORI</small></header>
-<footer><p id="msg">いつもの景色に、ふしぎな出会い。</p>
+<footer><select hidden id="variants" aria-label="モデル選択" style="pointer-events:auto;max-width:98%;font-size:16px;padding:6px;border-radius:8px"></select><p id="msg">いつもの景色に、ふしぎな出会い。</p>
 <button id="start"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 7H7L9 4H15L17 7H22V20H2Z"/><circle cx="12" cy="13" r="4"/></svg>カメラを開く</button>
-<button id="choose">モデルを選ぶ · VRM</button><button id="demo">隙間をのぞく</button></footer></main>
+<button id="choose">VRM・ZIPを選ぶ</button><button id="demo">隙間をのぞく</button></footer></main>
 <main id="play" hidden><p id="tip" role="status"></p><button id="exit" aria-label="終了">×</button>
-<button id="pick" hidden>VRM</button><nav><button id="next" hidden>次の子</button><button id="turn" hidden>横の隙間</button><button id="audio">音 OFF</button></nav></main>
+<button id="pick" hidden>モデル</button><nav><button id="next" hidden>次の子</button><button id="turn" hidden>横の隙間</button><button id="audio">音 OFF</button></nav></main>
 <script>
 'use strict';
 const $=s=>document.querySelector(s), c=$('canvas'),g=c.getContext('2d'), v=$('video'),room=document.createElement('canvas'),r=room.getContext('2d'),bg=document.createElement('canvas'),b=bg.getContext('2d');
@@ -426,9 +426,86 @@ function disposePerson(){
 }
 function picker(){input.value='';input.click()}
 $('#choose').onclick=$('#pick').onclick=picker;
-input.onchange=()=>{
+let zipReady;
+function zipLib(){
+ if(!zipReady)zipReady=new Promise((resolve,reject)=>{
+ const tag=document.createElement('script');
+ tag.src='https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js';
+ tag.onload=()=>resolve(window.JSZip);tag.onerror=()=>{zipReady=null;reject(Error('zip'))};document.head.append(tag)
+ });
+ return zipReady
+}
+function clean(path){
+ const parts=[];
+ for(const p of path.replaceAll('\\','/').normalize('NFC').toLowerCase().split('/')){
+ if(p==='..')parts.pop();else if(p&&p!=='.')parts.push(p)
+ }
+ return parts.join('/')
+}
+async function unpack(file){
+ if(!/\.zip$/i.test(file.name))return [file];
+ if(file.size>180*1024*1024)throw Error('size');
+ const Z=await zipLib(),sj=new TextDecoder('shift_jis');
+ const zip=await Z.loadAsync(await file.arrayBuffer(),{decodeFileName:b=>sj.decode(b)});
+ const map=new Map(),choices=[];
+ let total=0;
+ for(const e of Object.values(zip.files)){
+ if(e.dir||e.name.startsWith('__MACOSX/'))continue;
+ total+=e._data.uncompressedSize;
+ if(total>350*1024*1024||map.size>=6000)throw Error('size');
+ const key=clean(e.name);map.set(key,e);
+ if(/\.(pmx|pmd|vrm)$/i.test(key))choices.push({name:e.name,map,arrayBuffer:()=>e.async('arraybuffer')})
+ }
+ return choices
+}
+async function mmd(file,T){
+ const {MMDLoader}=await import('https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/loaders/MMDLoader.js');
+ const urls=new Map(),folder=clean(file.name).split('/').slice(0,-1).join('/');
+ const main='model.'+file.name.slice(-3).toLowerCase();
+ const put=(path,blob)=>urls.set(path,URL.createObjectURL(blob));
+ const manager=new T.LoadingManager();
+ let complete;
+ const done=new Promise(ok=>complete=ok);
+ manager.onLoad=complete;
+ let missing=false;
+ manager.onError=()=>{missing=true};
+ manager.setURLModifier(url=>{
+ if(url.startsWith('data:image/'))return url;
+ if(url===main)return urls.get(main);
+ const path=clean(folder+'/'+url);
+ if(urls.has(path))return urls.get(path);
+ missing=true;
+ return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
+ });
+ try{
+ put(main,new Blob([await file.arrayBuffer()]));
+ for(const [key,e] of file.map||[]){
+ if(!/\.(png|bmp|jpe?g|spa|sph|tga|webp)$/i.test(key))continue;
+ put(key,await e.async('blob'))
+ }
+ const mesh=await new MMDLoader(manager).setResourcePath('').loadAsync(main);
+ await done;
+ const names={head:'頭',chest:'上半身',leftUpperArm:'左腕',rightUpperArm:'右腕'};
+ const blink=mesh.morphTargetDictionary?.['まばたき'];
+ return {scene:mesh,missing,humanoid:{getNormalizedBoneNode:key=>mesh.skeleton.getBoneByName(names[key])},
+ expressionManager:{setValue:(_,v)=>{if(blink!=null)mesh.morphTargetInfluences[blink]=v}},update:()=>mesh.updateMatrixWorld(true)}
+ }finally{for(const url of urls.values())URL.revokeObjectURL(url)}
+}
+const variants=$('#variants');
+variants.onchange=()=>{index=Number(variants.value);loadAvatar()};
+input.onchange=async()=>{
  if(!input.files.length)return;
- files=Array.from(input.files);index=0;loadAvatar()
+ const token=++serial;status('ファイルを確認しています…');
+ try{
+ const list=[];
+ for(const file of input.files)list.push(...await unpack(file));
+ if(token!==serial)return;
+ if(!list.length)throw Error('format');
+ files=list;index=0;
+ variants.replaceChildren(...files.map((file,i)=>new Option(file.name.split('/').pop(),i)));
+ variants.hidden=files.length<2;
+ loadAvatar()
+ }catch(e){if(token===serial)status(e.message==='size'?'容量が大きすぎます。小さいZIPを選んでください。':'ZIPの中に読み込めるモデルが見つかりません。')}
 };
 $('#next').onclick=()=>{index=(index+1)%files.length;loadAvatar()};
 function status(msg){if(mode===1)hint(msg);else $('#msg').textContent=msg}
@@ -436,7 +513,7 @@ async function loadAvatar(){
  const token=++serial,file=files[index];
  status('モデルを読み込んでいます…');
  try{
- if(!/\.vrm$/i.test(file.name))throw Error('format');
+ variants.selectedIndex=index;const isMMD=/\.pm[dx]$/i.test(file.name);if(!isMMD&&!/\.vrm$/i.test(file.name))throw Error('format');
  const [T,L,V]=await Promise.all([import('three'),import('https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/loaders/GLTFLoader.js'),import('https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.1.3/lib/three-vrm.module.min.js')]);
  if(token!==serial)return;
  library={T,V};
@@ -444,9 +521,9 @@ async function loadAvatar(){
  mgr.setURLModifier(url=>{if(!/^(blob:|data:)/.test(url))throw Error('external');return url});
  const loader=new L.GLTFLoader(mgr);
  loader.register(parser=>new V.VRMLoaderPlugin(parser));
- const asset=await loader.parseAsync(await file.arrayBuffer(),'');
- const model=asset.userData.vrm;
- if(token!==serial||!model){V.VRMUtils.deepDispose(asset.scene);if(!model)throw Error('format');return}
+ const asset=isMMD?null:await loader.parseAsync(await file.arrayBuffer(),'');
+ const model=isMMD?await mmd(file,T):asset.userData.vrm;
+ if(token!==serial||!model){V.VRMUtils.deepDispose(model?.scene||asset.scene);if(!model)throw Error('format');return}
  if(!renderer){
  renderer=new T.WebGLRenderer({canvas:layer,alpha:true,antialias:true});
  scene=new T.Scene();lens=new T.PerspectiveCamera(42,1,.01,80);
@@ -454,10 +531,10 @@ async function loadAvatar(){
  scene.add(new T.HemisphereLight(0xffffff,0xe0ccce,1.65),light)
  }
  disposePerson();
- V.VRMUtils.rotateVRM0(model);
+ if(!isMMD)V.VRMUtils.rotateVRM0(model);
  const bone=name=>model.humanoid.getNormalizedBoneNode(name);
  for(const [side,k] of [['left',1],['right',-1]]){
- const arm=bone(side+'UpperArm');if(arm)arm.rotation.z=-k*1.22;
+ const arm=bone(side+'UpperArm');if(arm)arm.rotation.z=-k*(isMMD ? .61:1.22);
  }
  model.update(0);
  const box=new T.Box3().setFromObject(model.scene),height=box.max.y-box.min.y;
@@ -466,8 +543,8 @@ async function loadAvatar(){
  model.scene.position.y-=box.min.y;
  scene.add(root);person={model,root,head:bone('head'),chest:bone('chest'),time:0,at:null,yaw:0,pitch:0};
  $('#next').hidden=files.length<2;
- status(mode===1?'タップで立ち位置を変更':'モデルを選択しました。カメラを開いてください。')
- }catch(e){if(token===serial)status('読み込めませんでした。VRMファイルと通信環境を確認してください。')}
+ status(model.missing?'一部の画像を読み込めませんでした。':mode===1?'タップで立ち位置を変更':'モデルを選択しました。カメラを開いてください。')
+ }catch(e){if(token===serial)status('読み込めませんでした。モデルファイルと通信環境を確認してください。')}
 }
 function place(x,y){
  if(!person)return;
