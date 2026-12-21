@@ -23,8 +23,8 @@ nav{justify-content:flex-end!important;padding-right:16px;bottom:max(4%,env(safe
 </style>
 <video muted autoplay playsinline></video><canvas></canvas>
 <main id="home"><header><h1>狭間</h1><small>HAZAMA</small></header>
-<footer><p id="msg">家具の脇やベッドの下を、そっとのぞく。</p>
-<button id="start"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 7H7L9 4H15L17 7H22V20H2Z"/><circle cx="12" cy="13" r="4"/></svg>カメラで探す</button>
+<footer><p id="msg">ふとしたときに、いつもの場所に。</p>
+<button id="start"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 7H7L9 4H15L17 7H22V20H2Z"/><circle cx="12" cy="13" r="4"/></svg>カメラを開く</button>
 <button id="demo">隙間のデモを試す　→</button></footer></main>
 <main id="play" hidden><p id="tip" role="status"></p><button id="exit" aria-label="終了">×</button>
 <nav><button id="turn" hidden>横の隙間</button><button id="audio">音 OFF</button></nav></main>
@@ -75,7 +75,7 @@ function render(u,w,z,offset,span){
  r.putImageData(img,0,0)
 }
 function hint(s){let t=$('#tip');t.textContent=s;t.hidden=false;clearTimeout(timer);timer=setTimeout(()=>t.hidden=true,4300)}
-function reset(){dx=dy=ax=ay=0;base=last;track=null;initial=0}
+function reset(){clearMotion();dx=dy=ax=ay=0;base=last;track=null;initial=0}
 function orient(e){
  if(mode!==1||e.beta==null)return;
  let A=e.alpha*Math.PI/180,B=e.beta*Math.PI/180,C=e.gamma*Math.PI/180,
@@ -185,7 +185,7 @@ function update(a,t,n,m,tapped){
  let scale=W/n,points=contour(a,scale),dt=Math.min(120,t-seen),side=Math.min(n,m);
  let pitch=last?.[1]??0;
  if(!track){
- initial=a.w;began=t;still=0;focused=false;base=last;ax=ay=0;opacity=0
+ initial=Math.min(a.w,(active?.width||1)*side);began=t;still=0;focused=false;base=last;ax=ay=0;opacity=0
  }else{
  let drift=Math.abs(a.x-track.x)/side;
  for(let j=0;j<2;j++)for(let i=0;i<3;i++)
@@ -217,26 +217,157 @@ function update(a,t,n,m,tapped){
  if(focused)$('#tip').hidden=true;
  return points
 }
+// Store coarse edge descriptors only. No frames, GPS or network requests.
+const locationKey='hazama.places.1';
+let places=[];
+try{
+ const saved=JSON.parse(localStorage.getItem(locationKey));
+ if(Array.isArray(saved))places=saved.filter(p=>p&&Array.isArray(p.views)&&p.views.length&&p.views.every(v=>Array.isArray(v)&&v.length===72&&v.every(Number.isFinite))).slice(-32)
+}catch{}
+let bearings=new WeakMap();
+let motionFrame,movement=0,armedUntil=0,coolUntil=0,active=null,pending=null;
+function clearMotion(){
+ bearings=new WeakMap();
+ motionFrame=null;movement=armedUntil=coolUntil=0;active=pending=null
+}
+// Compare displaced blocks against the stationary image. Reject changes in exposure.
+function moving(data,n,m,t){
+ const pixels=new Float32Array(32*24);
+ let mean=0;
+ for(let j=0;j<24;j++)for(let i=0;i<32;i++){
+ const k=4*(Math.floor((j+.5)*m/24)*n+Math.floor((i+.5)*n/32));
+ mean+=pixels[j*32+i]=(data[k]+2*data[k+1]+data[k+2])/4
+ }
+ mean/=pixels.length;
+ const old=motionFrame;
+ if(!old||t-old.t>=300||old.n!==n||old.m!==m)motionFrame={pixels,mean,t,n,m};
+ if(!old||old.n!==n||old.m!==m||t-old.t>450)return false;
+ let votes=0;
+ for(let y of [3,12])for(let x of [3,16]){
+ let fixed,best=Infinity;
+ for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
+ let err=0;
+ for(let j=y;j<y+9;j++)for(let i=x;i<x+13;i++){
+ const k=j*32+i;
+ err+=Math.abs(pixels[k]-mean-old.pixels[k+dy*32+dx]+old.mean)
+ }
+ if(!dx&&!dy)fixed=err;
+ best=Math.min(best,err)
+ }
+ if(fixed>117*5&&best<fixed*.77)votes++
+ }
+ if(votes>=2){motionFrame={pixels,mean,t,n,m};return true}
+ return false
+}
+function advance(t,dt,move){
+ if(t<coolUntil||t<armedUntil||!move)return;
+ movement+=Math.min(180,dt);
+ if(movement>=3000){
+ movement-=3000;
+ if(Math.random()<.06)armedUntil=t+2400
+ }
+}
+// Sample both sides of the physical gap, using coordinates relative to its edges.
+function signature(a,data,n,m){
+ const values=[],side=Math.min(n,m);
+ for(let j=0;j<6;j++){
+ const q=a.chain[Math.floor(a.chain.length*(j+.5)/6)];
+ for(const sign of [-1,1])for(const radius of [.035,.115]){
+ let l=0,u=0,v=0;
+ for(let i=-3;i<=3;i+=3)for(let k=-3;k<=3;k+=3){
+ let across=Math.round((sign<0?q.l:q.r)+sign*radius*side)+i,along=q.y+k;
+ let x=a.flip?along:across,y=a.flip?across:along;
+ let p=4*(Math.max(0,Math.min(n-1,x))+n*Math.max(0,Math.min(m-1,y)));
+ l+=(data[p]+2*data[p+1]+data[p+2])/4;
+ u+=data[p]-data[p+1];v+=data[p+2]-data[p+1]
+ }
+ values.push(Math.round(l/9),Math.round(u/9),Math.round(v/9))
+ }}
+ return values
+}
+function difference(a,b){
+ let bias=0,error=0;
+ for(let i=0;i<a.length;i+=3)bias+=a[i]-b[i];
+ bias=limit(bias/24,24);
+ for(let i=0;i<a.length;i+=3)error+=Math.abs(a[i]-b[i]-bias)+.52*(Math.abs(a[i+1]-b[i+1])+Math.abs(a[i+2]-b[i+2]));
+ return error/24
+}
+function direction(a,n,m){
+ if(!last)return null;
+ const x=a.flip?a.y:a.x;
+ return last[0]-Math.atan((x-n/2)/(.83*m))
+}
+function turned(p,a,n,m){
+ const from=bearings.get(p),to=direction(a,n,m);
+ return from!=null&&to!=null&&Math.cos(from-to)<.45
+}
+function scorePlace(p,a,sig){
+ if(p.flip!==a.flip)return Infinity;
+ return Math.min(...p.views.map(v=>difference(v,sig)))
+}
+function savePlaces(){try{localStorage.setItem(locationKey,JSON.stringify(places))}catch{}}
+function locate(a,data,n,m,t,picked){
+ if(!a){
+ pending=null;
+ if(track&&t-seen>230){track=null;opacity=0;active=null}
+ return update(null,t,n,m,false)
+ }
+ const sig=signature(a,data,n,m);
+ if(track&&active){
+ const dt=t-seen,err=scorePlace(active,a,sig);
+ if(turned(active,a,n,m)||a.flip!==track.flip||err>40||Math.abs(track.x-a.x)>Math.min(n,m)*.11||dt>450){
+ track=null;active=pending=null;opacity=0;return
+ }
+ if(err>10&&err<23&&active.views.length<4&&t-began>1300&&still>400&&focused&&difference(active.views[0],sig)<32){
+ active.views.push(sig);savePlaces()
+ }
+ return update(a,t,n,m,picked)
+ }
+ let match=null,best=14;
+ for(const p of places){
+ if(turned(p,a,n,m))continue;
+ const score=scorePlace(p,a,sig);
+ if(score<best){match=p;best=score}
+ }
+ if(!match&&t>=armedUntil){pending=null;return}
+ if(!pending||pending.place!==match||pending.flip!==a.flip||Math.abs(pending.x-a.x)>.065*Math.min(n,m)||difference(sig,pending.sig)>19){
+ pending={place:match,flip:a.flip,x:a.x,sig,t};return
+ }
+ if(t-pending.t<(match?180:360))return;
+ active=match||{flip:a.flip,views:[sig],width:a.w/Math.min(n,m)};
+ bearings.set(active,direction(a,n,m));
+ if(!match){
+ places.push(active);if(places.length>32)places.shift();savePlaces()
+ }
+ pending=null;armedUntil=movement=0;coolUntil=t+12000;
+ return update(a,t,n,m,picked)
+}
+
 function camera(t){
  if(!v.videoWidth||v.readyState<2)return;
- if(t-scanTime<42)return track?.lines;
+ const elapsed=t-scanTime;
+ if(elapsed<(track?42:100))return track?.lines;
  scanTime=t;
  let n=Math.round(480*W/Math.max(W,H)),m=Math.round(480*H/Math.max(W,H)),k=Math.max(n/v.videoWidth,m/v.videoHeight);
  if(scan.width!==n||scan.height!==m){scan.width=n;scan.height=m}
  ctx.drawImage(v,(n-k*v.videoWidth)/2,(m-k*v.videoHeight)/2,k*v.videoWidth,k*v.videoHeight);
  let data=ctx.getImageData(0,0,n,m).data;
+ if(!track){
+ advance(t,elapsed,moving(data,n,m,t));
+ if(!places.length&&t>=armedUntil)return;
+ }else motionFrame=null;
  if(target&&target.until<t)target=null;
  let picked=false,a;
  if(target){
  let p={x:target.x*n,y:target.y*m};
  a=findGap(data,n,m,p,null);
  if(a&&Math.abs(a.x-(a.flip?p.y:p.x))<a.w/2+Math.min(n,m)*.075){
- if(track&&(a.flip!==track.flip||Math.abs(a.x-track.x)>n*.12))track=null;
+ if(track&&(a.flip!==track.flip||Math.abs(a.x-track.x)>n*.12))a=null;
  picked=true;target=null
  }else a=null
  }
  if(!a)a=findGap(data,n,m,{x:n/2,y:m/2},track);
- return update(a,t,n,m,picked)
+ return locate(a,data,n,m,t,picked)
 }
 function demo(t){
  let gap=mode?(horizontal ? .036+dy*.51:.083+dy*.41):.21,center=horizontal?H*(.74-dy*.24):W/2+(mode?dx*.09:0)*S;
@@ -254,9 +385,9 @@ function demo(t){
 function draw(t){
  requestAnimationFrame(draw);if(t-prev<(mode===1?45:35))return;prev=t;
  g.clearRect(0,0,W,H);
- let lines=mode===1?camera(t):demo(t),alpha=mode===1?opacity:horizontal?smooth((dy-.16)/.45):1;
+ let lines=mode===1?camera(t):mode===2?demo(t):null,alpha=mode===1?opacity:horizontal?smooth((dy-.16)/.45):1;
  if(gain)gain.gain.setTargetAtTime(sound&&lines ? .014*alpha*alpha : 0,ac.currentTime,.1);
- if(!lines)return;
+ if(!lines){if(!mode)g.drawImage(bg,0,0);return;}
  // The edge itself never shifts with the pulse. Only the faint light changes.
  if(horizontal&&alpha<.85&&(mode===2||track?.floorGap)){
  let strength=mode===2?1:smooth((t-began-370)/600)*clamp(1-(t-seen-240)/400);
@@ -300,7 +431,7 @@ function enter(m){
  mode=m;$('#home').hidden=true;$('#play').hidden=false;reset();target=null;horizontal=false;opacity=0;focused=false;
  $('#turn').hidden=m!==2;$('#turn').textContent='横の隙間';
  if(m===2)hint('上になぞって近づく・左右でのぞく');
- else{hint('隙間と同じ高さからのぞいてみてください');addEventListener('deviceorientation',orient)}
+ else{$("#tip").hidden=true;addEventListener('deviceorientation',orient)}
 }
 let attempt=0;
 function stop(){
@@ -308,7 +439,7 @@ function stop(){
 }
 $('#start').onclick=async()=>{
  let id=++attempt;$('#start').disabled=true;
- $('#msg').textContent='映像は端末内だけで処理します';
+ $('#msg').textContent='映像は保存せず、隙間の特徴だけ端末に記憶します';
  try{
  try{window.DeviceOrientationEvent?.requestPermission?.().catch(()=>{})}catch{}
  let s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
