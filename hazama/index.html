@@ -63,8 +63,19 @@ nav{gap:5px}nav button{padding:0 12px}
 <button id="start"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 7H7L9 4H15L17 7H22V20H2Z"/><circle cx="12" cy="13" r="4"/></svg>カメラを開く</button>
 <button hidden id="xr">空間AR</button><button id="meet">試しに会う</button><button hidden id="forget" style="padding:0 8px;font-size:12px">登録解除</button><button id="demo">隙間をのぞく</button><button id="credit">作品情報</button></footer></main>
 <main id="play" hidden><p id="tip" role="status"></p><button id="exit" aria-label="終了">×</button>
+<section id="meter" hidden>
+<button id="ranges" aria-label="距離と測定設定">床 ―　壁 ―</button>
+<div id="settings" hidden><div id="note"></div>
+<div id="manual"><label>カメラの基準高　<span id="centimeters"></span>
+<input type="range" id="height" min="25" max="230" step="1"></label><button id="mark">壁を指定</button></div>
+<button id="erase">壁をリセット</button></div></section>
 <nav><button id="center">正面に戻す</button><button id="another" hidden>次の子</button><button id="turn" hidden>横の隙間</button><button id="audio">音 OFF</button></nav></main>
 <style>
+#meter{position:absolute;left:12px;bottom:calc(max(4%,env(safe-area-inset-bottom)) + 56px);text-align:left;z-index:5}
+#meter button{padding:0 12px;height:36px;font-size:12px;background:#171524b8}
+#ranges{font-variant-numeric:tabular-nums}
+#settings{background:#171524ee;max-width:min(304px,88vw);border-radius:14px;padding:14px;pointer-events:auto;line-height:1.5;font-size:13px;max-height:48vh;overflow:auto;touch-action:pan-y}
+#manual{margin:9px 0}#height{width:100%;display:block;accent-color:#ffda9c;margin:8px 0;height:24px}
 .preview{height:100dvh;background:radial-gradient(ellipse at 50% 83%,#99778c 0,#44324f 41%,#15152b 100%)}
 #meet,#credit,#demo,#forget{height:38px;margin:8px 0 0;font-size:12px;padding:0 9px;background:#231c33ad}
 dialog{color:#fff4ea;background:#251f35;width:min(84vw,380px);border:1px solid #ffffff40;border-radius:20px;line-height:1.7;max-height:78vh;overflow:auto;touch-action:pan-y}
@@ -405,7 +416,7 @@ function camera(t){
  if(scan.width!==n||scan.height!==m){scan.width=n;scan.height=m}
  ctx.drawImage(v,(n-k*v.videoWidth)/2,(m-k*v.videoHeight)/2,k*v.videoWidth,k*v.videoHeight);
  let data=ctx.getImageData(0,0,n,m).data;
- groundFlow(data,n,m,t);
+ groundFlow(data,n,m,t);detectSeam(data,n,m,t);readout(t,eye,0);
  if(!track){
  advance(t,elapsed,moving(data,n,m,t));
  if(!places.length&&t>=armedUntil)return;
@@ -729,6 +740,7 @@ function act(p,dt){
  p.root.rotation.y=p.facing+spin;
  p.root.position.copy(anchor);p.root.position.x+=dx*cos(p.facing)+dz*sin(p.facing);
  p.root.position.z+=dz*cos(p.facing)-dx*sin(p.facing);
+ if(mode===1)wallLimit(p.root.position);
  shadow.position.copy(p.root.position);shadow.position.y+=.004;
  shadow.material.opacity=.88-lift*1.3;shadow.scale.setScalar(1+lift);
  p.root.position.y+=lift;
@@ -741,20 +753,150 @@ function angles(){
  const d=last[0]-heading;
  return [Math.atan2(Math.sin(d),Math.cos(d)),limit(last[1],1.4)]
 }
+// World coordinates are metres. Plane normals point into the free side.
+let startHeight=1.36,walls=[],firstEdge=null,marking=false,wallHint=null,lastReadout=0;
+try{const h=Number(localStorage.getItem('camera-metres'));if(h>=.25&&h<=2.3)startHeight=h}catch{}
+const meters=n=>Number.isFinite(n)?n.toFixed(2)+' m':'―';
+function resetSpace(){
+ walls=[];wallHint=firstEdge=null;marking=false;$('#mark').textContent='壁を指定';lastReadout=0
+}
+function planeDistance(p,w){return (p.x-w.x)*w.nx+(p.z-w.z)*w.nz}
+function addWall(point,nx,nz,viewer,source){
+ const len=Math.hypot(nx,nz);if(len<.001)return false;
+ const w={x:point.x,z:point.z,nx:nx/len,nz:nz/len,source};
+ if(planeDistance(viewer,w)<0){w.nx*=-1;w.nz*=-1}
+ const dist=planeDistance(viewer,w);
+ if(!Number.isFinite(dist)||dist<.14||dist>10)return false;
+ const near=walls.find(a=>a.nx*w.nx+a.nz*w.nz>.974&&Math.abs(planeDistance(w,a))<.38);
+ if(near){
+ if(near.source==='manual'&&source!=='manual')return false;
+ if(source==='manual')Object.assign(near,w);
+ else{near.x+=(w.x-near.x)*.12;near.z+=(w.z-near.z)*.12}
+ }else{
+ if(source==='auto'&&walls.some(a=>a.nx*w.nx+a.nz*w.nz>.93))return false;
+ walls.push(w);if(walls.length>8)walls.shift()
+ }
+ return true
+}
+function wallLimit(p){
+ for(let iteration=0;iteration<3;iteration++)for(const w of walls){
+ const margin=.38-planeDistance(p,w);
+ if(margin>0){p.x+=w.nx*margin;p.z+=w.nz*margin}
+ }
+}
+function readout(t,viewer,floorY){
+ if(mode!==1||t-lastReadout<160||!viewer)return;
+ lastReadout=t;
+ const height=viewer.y-floorY;
+ const nearest=walls.map(w=>({w,d:planeDistance(viewer,w)})).filter(a=>a.d>=0).sort((a,b)=>a.d-b.d)[0];
+ const prefix=real?'空間AR':last?'推定':'水平仮定';
+ $('#ranges').textContent=prefix+'　床 '+meters(height>0?height:NaN)+'　壁 '+meters(nearest?.d);
+ $('#note').textContent=real?'床を選択し、壁にカメラを向けてください。':(last?'床と壁の境目を左右2点タップして補正できます。':'傾きセンサーなし。スマホを垂直に持ってください。');
+}
+function floorHit(x,y){
+ if(!eye)return null;
+ const [a,b]=angles(),rx=(x-.5)*1.11*W/H,ry=(y-.5)*1.11;
+ const d=ry*Math.cos(b)-Math.sin(b);
+ if(d<.065)return null;
+ const k=eye.y/d,forward=k*(Math.cos(b)+ry*Math.sin(b)),side=rx*k;
+ if(forward<.08||Math.hypot(forward,side)>10)return null;
+ return {x:eye.x+forward*Math.sin(a)+side*Math.cos(a),z:eye.z-forward*Math.cos(a)+side*Math.sin(a)}
+}
+function lineWall(p,q,source){
+ if(!p||!q||Math.hypot(p.x-q.x,p.z-q.z)<.32)return false;
+ return addWall(p,q.z-p.z,p.x-q.x,eye,source)
+}
+function markEdge(x,y){
+ const p=floorHit(x,y);
+ if(!p){hint('床と壁の境目が見えるよう、少し下を向いてください');return}
+ if(!firstEdge){firstEdge=p;hint('同じ壁の下端を、離れた位置でもう一度タップ');return}
+ if(Math.hypot(p.x-firstEdge.x,p.z-firstEdge.z)<.32){hint('もう少し離れた点を指定してください');return}
+ const prev=walls;walls=walls.filter(w=>w.source!=='auto');
+ if(!lineWall(firstEdge,p,'manual')){walls=prev;hint('境目をもう一度指定してください');firstEdge=null;return}
+ firstEdge=null;marking=false;$('#mark').textContent='壁を指定';
+ hint('壁の位置を記憶しました')
+}
+// Look for a stable long baseboard edge across the central view.
+function detectSeam(data,n,m,t){
+ if(real||!eye||marking||!last||walls.some(w=>w.source==='manual')||t-(wallHint?.at||0)<240)return;
+ const lum=(x,y)=>data[4*(Math.round(y)*n+Math.round(x))+1];
+ let best=0,edge=null;
+ for(let y=Math.round(m*.33);y<m*.87;y+=2)for(let slope=-.12;slope<=.121;slope+=.03){
+ let score=0,votes=0;
+ for(let k=-12;k<=12;k++){
+ const x=n*(.5+k*.032),row=y+slope*m*k*.032;
+ const a=lum(x,row-3),b=lum(x,row+3),c=lum(x,row-6),d=lum(x,row+6);
+ const diff=b-a;
+ if(Math.abs(diff)>21&&Math.abs(a-c)+Math.abs(b-d)<Math.abs(diff)*.85){
+ votes+=Math.sign(diff);score+=Math.min(70,Math.abs(diff))
+ }
+ }
+ if(Math.abs(votes)>=19&&score>best){best=score;edge=[y/m,slope]}
+ }
+ const old=wallHint;
+ wallHint={at:t,count:0};
+ if(!edge)return;
+ const [y,s]=edge,p=floorHit(.2,y-s*.3),q=floorHit(.8,y+s*.3);
+ if(!p||!q)return;
+ const mid={x:(p.x+q.x)/2,z:(p.z+q.z)/2};
+ if(old?.mid&&Math.hypot(old.mid.x-mid.x,old.mid.z-mid.z)<.14&&Math.abs(old.s-s)<.05)wallHint.count=old.count+1;
+ Object.assign(wallHint,{mid,s});
+ if(wallHint.count>=4)lineWall(p,q,'auto')
+}
+function scanXR(state,poses,viewer,ring,t){
+ if(!viewer)return;
+ const floor=poses.find(p=>p.transform.matrix[5]>.95&&p.transform.position.y<viewer.y-.25);
+ ring.visible=!state.placed&&!!floor;
+ if(ring.visible)ring.position.copy(floor.transform.position);
+ const hit=poses[0]?.transform;
+ if(hit&&Math.abs(hit.matrix[5])<.18){
+ const p=hit.position,nx=hit.matrix[4],nz=hit.matrix[6],last=state.candidate;
+ const count=last&&Math.abs(last.nx*nx+last.nz*nz)>.98&&Math.abs((last.x-p.x)*nx+(last.z-p.z)*nz)<.09?last.count+1:1;
+ state.candidate={x:p.x,z:p.z,nx,nz,count};
+ if(count>=4)addWall(p,nx,nz,viewer,'xr')
+ }else state.candidate=null;
+ readout(t,viewer,state.placed?anchor.y:floor?.transform.position.y)
+}
+$('#ranges').onclick=()=>{$('#settings').hidden=!$('#settings').hidden};
+$('#height').value=Math.round(startHeight*100);
+$('#height').oninput=e=>{$('#centimeters').textContent=e.target.value+' cm'};
+$('#centimeters').textContent=$('#height').value+' cm';
+$('#height').onchange=e=>{
+ startHeight=Number(e.target.value)/100;
+ try{localStorage.setItem('camera-metres',String(startHeight))}catch{}
+ if(eye){
+ const f=startHeight/eye.y;
+ if(anchor){anchor.x=eye.x+(anchor.x-eye.x)*f;anchor.z=eye.z+(anchor.z-eye.z)*f}
+ for(const w of walls){w.x=eye.x+(w.x-eye.x)*f;w.z=eye.z+(w.z-eye.z)*f}
+ eye.y=startHeight;flow=wallHint=null
+ }
+};
+$('#mark').onclick=()=>{
+ firstEdge=null;marking=!marking;$('#settings').hidden=true;
+ $('#mark').textContent=marking?'指定を中止':'壁を指定';
+ if(marking)hint('壁と床の境目を1点タップ')
+};
+$('#erase').onclick=()=>{resetSpace();$('#settings').hidden=true;hint('壁の記録をリセットしました')};
+
 function place(x,y,auto=false){
  if(!person)return;
  const T=library.T;
  if(!shadow)makeShadow(T);
  if(real){if(!anchor)anchor=new T.Vector3();person.facing=real.facing||0;person.root.visible=shadow.visible=real.placed;return}
  const [az,pitch]=angles();
- if(!eye)eye=new T.Vector3(0,1.36,0);
+ if(!eye)eye=new T.Vector3(0,startHeight,0);
+ if(!auto&&mode===1){
+ const point=floorHit(x,y);
+ if(point){anchor=new T.Vector3(point.x,0,point.z);person.facing=Math.atan2(eye.x-point.x,eye.z-point.z);flow=null;orbit=level=0;zoom=1;return}
+ hint('床が映るように下を向けてタップしてください');return
+ }
  const vf=mode===3 ? .77:1.11;
  const a=az+Math.atan((x-.5)*vf*W/H);
  const down=auto ? .45:-pitch+Math.atan((y-.5)*vf);
- const distance=mode===3?3.6:auto?2.95:Math.max(1.05,Math.min(7,1.36/Math.tan(Math.max(.19,down))));
+ const distance=mode===3?3.6:auto?2.95:Math.max(1.05,Math.min(7,eye.y/Math.tan(Math.max(.19,down))));
  anchor=new T.Vector3(eye.x+Math.sin(a)*distance,0,eye.z-Math.cos(a)*distance);
  person.facing=-a;orbit=0;zoom=1;flow=null;
- level=mode===3?-.056:auto?limit(-.19-pitch,.75):Math.atan((y-.5)*vf)-Math.atan(1.36/distance)-pitch
+ level=mode===3?-.056:auto?limit(-.19-pitch,.75):Math.atan((y-.5)*vf)-Math.atan(eye.y/distance)-pitch
 }
 // Match small high-contrast patches on the lower image. Back-project each match
 // onto the assumed floor and take the median horizontal translation.
@@ -769,7 +911,7 @@ function groundFlow(data,n,m,t){
  function floor(u,v,a,b){
  let f=h/1.11,rx=(u-w/2)/f,ry=(v-h/2)/f;
  let d=ry*Math.cos(b)-Math.sin(b);if(d<.19)return null;
- let z=(Math.cos(b)+ry*Math.sin(b))*1.36/d,x=rx*1.36/d;
+ let z=(Math.cos(b)+ry*Math.sin(b))*eye.y/d,x=rx*eye.y/d;
  return [x*Math.cos(a)+z*Math.sin(a),x*Math.sin(a)-z*Math.cos(a)]
  }
  const estimates=[];
@@ -784,13 +926,27 @@ function groundFlow(data,n,m,t){
  }
  if(best>345||best>=second*.9)continue;
  const a=floor(x,y,old.yaw,old.pitch),b=floor(x+bx,y+by,yaw,pitch);
- if(a&&b)estimates.push([a[0]-b[0],a[1]-b[1]])
+ if(a&&b)estimates.push([a[0]-b[0],a[1]-b[1],b[0],b[1]])
  }
  if(estimates.length<5)return;
  const mx=median(estimates.map(v=>v[0])),mz=median(estimates.map(v=>v[1]));
  if(Math.hypot(mx,mz)<.014||Math.hypot(mx,mz)>.25)return;
  if(estimates.filter(([x,z])=>Math.hypot(x-mx,z-mz)<.075).length<estimates.length*.55)return;
- eye.x+=mx;eye.z+=mz
+ // Estimate a uniform change in projected floor scale separately from walking.
+ const slopes=[];
+ for(let i=0;i<estimates.length;i++)for(let j=i+1;j<estimates.length;j++){
+ const a=estimates[i],b=estimates[j],x=a[2]-b[2],z=a[3]-b[3],d=x*x+z*z;
+ if(d>1.44)slopes.push(((a[0]-b[0])*x+(a[1]-b[1])*z)/d)
+ }
+ let scale=0;
+ if(slopes.length>=20){
+ const k=median(slopes);
+ if(Math.abs(k)>.006&&Math.abs(k)<.085&&median(slopes.map(s=>Math.abs(s-k)))<.013)scale=k
+ }
+ const updatedHeight=Math.min(2.4,Math.max(.22,eye.y*(1+scale)));
+ scale=updatedHeight/eye.y-1;eye.y=updatedHeight;
+ eye.x+=median(estimates.map(a=>a[0]-scale*a[2]));
+ eye.z+=median(estimates.map(a=>a[1]-scale*a[3]))
 }
 function showPerson(t){
  if(real)return;
@@ -802,7 +958,7 @@ function showPerson(t){
  layer.hidden=false;
  const dt=Math.min(.1,Math.max(0,(t-p.time)/1000));p.time=t;
  const [a,b]=angles(),x=eye.x-anchor.x,z=eye.z-anchor.z;
- lens.position.set(anchor.x+(x*Math.cos(orbit)+z*Math.sin(orbit))*zoom,mode===3?1.03:1.36,anchor.z+(z*Math.cos(orbit)-x*Math.sin(orbit))*zoom);
+ lens.position.set(anchor.x+(x*Math.cos(orbit)+z*Math.sin(orbit))*zoom,mode===3?1.03:eye.y,anchor.z+(z*Math.cos(orbit)-x*Math.sin(orbit))*zoom);
  lens.rotation.set(b+level,-a+orbit,0,'YXZ');
  lens.fov=mode===3?42:58;lens.updateProjectionMatrix();
  act(p,dt);renderer.render(scene,lens)
@@ -868,7 +1024,7 @@ c.onpointermove=e=>{
 c.onpointerup=e=>{
  if(gesture&&!gesture.drag&&mode===1){
  const x=e.clientX/innerWidth,y=e.clientY/innerHeight;
- if(track)target={x,y,until:performance.now()+2000};
+ if(marking)markEdge(x,y);else if(track)target={x,y,until:performance.now()+2000};
  else if(person)place(x,y)
  }
  gesture=null;previewTouch.delete(e.pointerId)
@@ -876,7 +1032,7 @@ c.onpointerup=e=>{
 c.onlostpointercapture=e=>{drag=null;previewTouch.delete(e.pointerId);if(!previewTouch.size)gesture=null};
 $('#center').onclick=()=>{
  if(real){real.placed=false;hint('床に円を合わせてタップ');return}
- if(person){clearPose();place(.5,.8,true)}
+ if(person){orbit=0;zoom=1;flow=null;place(.5,.8,true)}
 };
 const xrBtn=$('#xr');
 navigator.xr?.isSessionSupported('immersive-ar').then(ok=>xrBtn.hidden=!ok).catch(()=>{});
@@ -915,11 +1071,9 @@ xrBtn.onclick=async()=>{
  });
  renderer.setAnimationLoop((t,frame)=>{
  if(!frame||real!==state)return;
- if(!state.placed){
  const space=renderer.xr.getReferenceSpace(),viewerPose=frame.getViewerPose(space);
- const pose=frame.getHitTestResults(state.hit).map(hit=>hit.getPose(space)).find(p=>p&&p.transform.matrix[5]>.9&&viewerPose&&p.transform.position.y<viewerPose.transform.position.y-.32);
- ring.visible=!!pose;if(pose)ring.position.copy(pose.transform.position)
- }
+ const poses=frame.getHitTestResults(state.hit).map(hit=>hit.getPose(space)).filter(Boolean);
+ scanXR(state,poses,viewerPose?.transform.position,ring,t)
  if(person&&shadow){
  shadow.visible=person.root.visible=state.placed;
  if(state.placed){const dt=Math.min(.1,Math.max(0,(t-person.time)/1000));person.time=t;act(person,dt);person.model.update(dt)}
@@ -928,9 +1082,11 @@ xrBtn.onclick=async()=>{
  })
  }catch(e){if(session)await session.end().catch(()=>{});$('#msg').textContent='空間ARを開始できません。通常のカメラをお試しください。'}
 };
-$('#play').addEventListener('beforexrselect',e=>{if(e.target.closest('button'))e.preventDefault()});
+$('#play').addEventListener('beforexrselect',e=>{if(e.target.closest('button,#meter'))e.preventDefault()});
 $('#turn').onclick=()=>{horizontal=!horizontal;dx=dy=0;hint(horizontal?'上になぞって、目線を下げる':'上になぞって近づく');$('#turn').textContent=horizontal?'縦の隙間':'横の隙間'};
 function enter(m){
+ resetSpace();$('#meter').hidden=m!==1;$('#settings').hidden=true;$('#manual').hidden=!!real;
+ $('#ranges').textContent='床 ―　壁 ―';
 
  if(person){person.at=null;person.yaw=person.pitch=0}
  clearPose();$('#center').textContent=real?'置き直す':'正面に戻す';$('#center').hidden=m===2;$('#another').hidden=m!==3;$('#audio').hidden=m===3;document.body.classList.toggle('preview',m===3);mode=m;$('#home').hidden=true;$('#play').hidden=false;reset();target=null;horizontal=false;opacity=0;focused=false;
