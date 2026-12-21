@@ -140,12 +140,19 @@ function render(u,w,z,offset,span){
 }
 function hint(s){let t=$('#tip');t.textContent=s;t.hidden=false;clearTimeout(timer);timer=setTimeout(()=>t.hidden=true,4300)}
 function reset(){clearMotion();dx=dy=ax=ay=0;base=last;track=null;initial=0}
+function cameraSpan(){
+ // Fit the long side of the rear camera frame to the object-fit:cover crop.
+ if(!v.videoWidth||!v.videoHeight)return 1.11;
+ return 1.11*H/(Math.max(v.videoWidth,v.videoHeight)*Math.max(W/v.videoWidth,H/v.videoHeight))
+}
 function orient(e){
  if(mode!==1||e.beta==null)return;
  let A=e.alpha*Math.PI/180,B=e.beta*Math.PI/180,C=e.gamma*Math.PI/180,
  x=-Math.cos(A)*Math.sin(C)-Math.sin(A)*Math.sin(B)*Math.cos(C),
  y=-Math.sin(A)*Math.sin(C)+Math.cos(A)*Math.sin(B)*Math.cos(C);
- last=[Math.atan2(x,y),Math.asin(limit(-Math.cos(B)*Math.cos(C)))];if(!base)base=last;
+ const screenAngle=(screen.orientation?.angle??window.orientation??0)*Math.PI/180;
+ const bank=Math.atan2(-Math.cos(B)*Math.sin(C),Math.sin(B))-screenAngle;
+ last=[Math.atan2(x,y),Math.asin(limit(-Math.cos(B)*Math.cos(C))),Math.atan2(Math.sin(bank),Math.cos(bank))];if(!base)base=last;
  let yaw=last[0]-base[0],rot=(screen.orientation?.angle||window.orientation||0)*Math.PI/180;
  let p=Math.atan2(Math.sin(yaw),Math.cos(yaw)),q=last[1]-base[1];
  ax=limit(p*Math.cos(rot)+q*Math.sin(rot),2);ay=limit(q*Math.cos(rot)-p*Math.sin(rot),2)
@@ -467,7 +474,7 @@ function buildDepth(frame){
  const field=new Float32Array(labels.length),seen=new Uint8Array(labels.length);
  const tables=[15,33,45,56,64,70,73];
  const project=(v,height)=>{
-  const den=(v-.5)*1.11*Math.cos(view.pitch)-Math.sin(view.pitch);
+  const den=(v-.5)*(view.span||1.11)*Math.cos(view.roll||0)*Math.cos(view.pitch)-Math.sin(view.pitch);
   return den>.045&&view.y>height?(view.y-height)/den:Infinity
  };
  for(let i=0;i<labels.length;i++){
@@ -514,7 +521,7 @@ function updateVision(t,n,m){
  if(smallView.width!==w||smallView.height!==h){smallView.width=w;smallView.height=h}
  smallCtx.drawImage(scan,0,0,w,h);
  const rgba=smallCtx.getImageData(0,0,w,h).data,[yaw,pitch]=angles();
- const view={t,yaw,pitch,x:eye.x,y:eye.y,z:eye.z,ratio:n/m};
+ const view={t,yaw,pitch,roll:angles()[2],span:cameraSpan(),x:eye.x,y:eye.y,z:eye.z,ratio:n/m};
  segmenter.postMessage({rgba,w,h,view},[rgba.buffer]);inFlight=true;lastJob=t
 }
 function drawOcclusion(t){
@@ -522,7 +529,7 @@ function drawOcclusion(t){
  if(!maskResult||mode!==1||real||!eye)return;
  const {out,w,h,view}=maskResult,[yaw,pitch]=angles();
  const dyaw=Math.atan2(Math.sin(yaw-view.yaw),Math.cos(yaw-view.yaw)),dp=pitch-view.pitch;
- if(Math.abs(view.ratio-W/H)>.04||t-view.t>2300||Math.hypot(dyaw,dp)>.20)return;
+ if(Math.abs(view.ratio-W/H)>.04||t-view.t>2300||Math.hypot(dyaw,dp,angles()[2]-(view.roll||0))>.20)return;
  const T=library.T;
  if(!maskPlane){
   const mat=new T.ShaderMaterial({
@@ -548,15 +555,15 @@ function drawOcclusion(t){
   u.mask.value?.dispose();u.mask.value=new T.DataTexture(out,w,h,T.RedFormat);u.mask.value.needsUpdate=true
  }
  const dx=eye.x-view.x,dz=eye.z-view.z;
- u.shift.value.set(dyaw/(1.11*view.ratio),-dp/1.11);
- u.travel.value.set((dx*Math.cos(yaw)+dz*Math.sin(yaw))/(1.11*view.ratio),(view.y-eye.y)/1.11,dx*Math.sin(yaw)-dz*Math.cos(yaw));
+ const span=cameraSpan();u.shift.value.set(dyaw/(span*view.ratio),-dp/span);
+ u.travel.value.set((dx*Math.cos(yaw)+dz*Math.sin(yaw))/(span*view.ratio),(view.y-eye.y)/span,dx*Math.sin(yaw)-dz*Math.cos(yaw));
  maskPlane.visible=true
 }
 
 function camera(t){
  if(!v.videoWidth||v.readyState<2)return;
  const elapsed=t-scanTime;
- if(elapsed<(track?42:100))return track?.lines;
+ if(elapsed<(track?42:72))return track?.lines;
  scanTime=t;
  let n=Math.round(480*W/Math.max(W,H)),m=Math.round(480*H/Math.max(W,H)),k=Math.max(n/v.videoWidth,m/v.videoHeight);
  if(scan.width!==n||scan.height!==m){scan.width=n;scan.height=m}
@@ -906,10 +913,10 @@ function act(p,dt){
  p.model.update(dt)
 }
 function angles(){
- if(!last||mode!==1)return [0,0];
- if(heading==null){heading=last[0];if(anchor&&mode===1)level=limit(-.19-last[1],.75)}
+ if(!last||mode!==1)return [0,0,0];
+ if(heading==null)heading=last[0];
  const d=last[0]-heading;
- return [Math.atan2(Math.sin(d),Math.cos(d)),limit(last[1],1.4)]
+ return [Math.atan2(Math.sin(d),Math.cos(d)),limit(last[1],1.5707),last[2]||0]
 }
 // World coordinates are metres. Plane normals point into the free side.
 let startHeight=1.36,walls=[],firstEdge=null,marking=false,wallHint=null,lastReadout=0;
@@ -944,12 +951,11 @@ function wallLimit(p){
 }
 function floorHit(x,y){
  if(!eye)return null;
- const [a,b]=angles(),rx=(x-.5)*1.11*W/H,ry=(y-.5)*1.11;
- const d=ry*Math.cos(b)-Math.sin(b);
- if(d<.065)return null;
- const k=eye.y/d,forward=k*(Math.cos(b)+ry*Math.sin(b)),side=rx*k;
- if(forward<.08||Math.hypot(forward,side)>10)return null;
- return {x:eye.x+forward*Math.sin(a)+side*Math.cos(a),z:eye.z-forward*Math.cos(a)+side*Math.sin(a)}
+ const span=cameraSpan(),dir=rayAt((x-.5)*span*W/H,(y-.5)*span,angles());
+ if(dir[1]>=-.065)return null;
+ const k=-eye.y/dir[1];
+ if(Math.hypot(dir[0],dir[2])*k>10)return null;
+ return {x:eye.x+k*dir[0],z:eye.z+k*dir[2]}
 }
 function lineWall(p,q,source){
  if(!p||!q||Math.hypot(p.x-q.x,p.z-q.z)<.32)return false;
@@ -967,7 +973,7 @@ function markEdge(x,y){
 }
 // Look for a stable long baseboard edge across the central view.
 function detectSeam(data,n,m,t){
- if(real||!eye||marking||!last||walls.some(w=>w.source==='manual')||t-(wallHint?.at||0)<240)return;
+ if(real||!eye||marking||!last||Math.abs(last[2])>.14||walls.some(w=>w.source==='manual')||t-(wallHint?.at||0)<240)return;
  const lum=(x,y)=>data[4*(Math.round(y)*n+Math.round(x))+1];
  let best=0,edge=null;
  for(let y=Math.round(m*.33);y<m*.87;y+=2)for(let slope=-.12;slope<=.121;slope+=.03){
@@ -1048,62 +1054,113 @@ function place(x,y,auto=false){
  if(point){anchor=new T.Vector3(point.x,0,point.z);flow=null;orbit=level=0;zoom=1;return}
  hint('床が映るように下を向けてタップしてください');return
  }
- const vf=mode===3 ? .77:1.11;
+ const vf=mode===3 ? .77:cameraSpan();
  const a=az+Math.atan((x-.5)*vf*W/H);
- const distance=mode===3?3.6:2.95;
+ const distance=mode===3?3.6:Math.min(5,Math.max(2.85,eye.y/Math.max(.22,Math.tan(.41*vf-Math.max(-.55,pitch)))));
  anchor=new T.Vector3(eye.x+Math.sin(a)*distance,0,eye.z-Math.cos(a)*distance);
  orbit=0;zoom=1;flow=null;
- level=mode===3?-.056:limit(-.19-pitch,.75)
+ level=mode===3?-.056:0
 }
-// Match small high-contrast patches on the lower image. Back-project each match
-// onto the assumed floor and take the median horizontal translation.
+// Camera rays use the same YXZ convention as the WebGL camera.
+// x is screen right, y is screen down. World Y points up.
+function rayAt(u,v,pose){
+ const [a,b,r]=pose,cr=Math.cos(r),sr=Math.sin(r),cb=Math.cos(b),sb=Math.sin(b);
+ const side=u*cr+v*sr,down=v*cr-u*sr,forward=cb+down*sb;
+ return [side*Math.cos(a)+forward*Math.sin(a),sb-down*cb,side*Math.sin(a)-forward*Math.cos(a)]
+}
+function pixelRay(ray,pose){
+ const [a,b,r]=pose,[x,y,z]=ray,ca=Math.cos(a),sa=Math.sin(a),cb=Math.cos(b),sb=Math.sin(b);
+ const side=x*ca+z*sa,forward=x*sa-z*ca,down=forward*sb-y*cb,d=forward*cb+y*sb;
+ if(d<.05)return null;
+ return [(side*Math.cos(r)-down*Math.sin(r))/d,(down*Math.cos(r)+side*Math.sin(r))/d]
+}
 function groundFlow(data,n,m,t){
  if(!eye||!person||real||mode!==1)return;
- const [yaw,pitch]=angles(),w=n>>1,h=m>>1,luma=new Uint8Array(w*h);
+ const pose=angles(),w=n>>1,h=m>>1,f=h/cameraSpan(),luma=new Uint8Array(w*h);
  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
  const i=8*(y*n+x);luma[y*w+x]=(data[i]+2*data[i+1]+data[i+2])>>2
  }
- const old=flow;flow={luma,w,h,t,yaw,pitch};
- if(!old||old.w!==w||old.h!==h||t-old.t>280||Math.abs(old.yaw-yaw)+Math.abs(old.pitch-pitch)>.085)return;
- function floor(u,v,a,b){
- let f=h/1.11,rx=(u-w/2)/f,ry=(v-h/2)/f;
- let d=ry*Math.cos(b)-Math.sin(b);if(d<.19)return null;
- let z=(Math.cos(b)+ry*Math.sin(b))*eye.y/d,x=rx*eye.y/d;
- return [x*Math.cos(a)+z*Math.sin(a),x*Math.sin(a)-z*Math.cos(a)]
+ const old=flow,now={luma,w,h,t,pose,f};flow=now;
+ if(!old||old.w!==w||old.h!==h||t-old.t>550||Math.abs(old.f-f)>1)return;
+ const src=old.luma,ground=[],features=[];
+ const radius=Math.min(21,Math.max(12,Math.ceil((t-old.t)*.115)));
+ const step=Math.max(10,Math.floor(Math.sqrt(w*h/135)));
+ // Search around the rotation-only prediction so a normal handheld tilt
+ // does not consume the search radius or turn into forward movement.
+ for(let y=6;y<h-6;y+=step)for(let x=6;x<w-6;x+=step){
+ const at=y*w+x;
+ const energy=Math.abs(src[at-2]-src[at+2])+Math.abs(src[at-2*w]-src[at+2*w])+Math.abs(src[at-w-1]-src[at+w+1]);
+ if(energy<12)continue;
+ const direction=rayAt((x-w/2)/f,(y-h/2)/f,old.pose),p=pixelRay(direction,pose);
+ if(!p)continue;
+ const px=p[0]*f+w/2,py=p[1]*f+h/2,cx=Math.round(px),cy=Math.round(py);
+ if(cx<4||cy<4||cx>=w-4||cy>=h-4)continue;
+ function cost(i,j,cut=Infinity){
+ const offset=j*w+i;let sum=0;
+ for(let row=-2;row<=2;row++){
+ const k=row*w;
+ sum+=Math.abs(src[at+k-2]-luma[offset+k-2])+Math.abs(src[at+k-1]-luma[offset+k-1])+Math.abs(src[at+k]-luma[offset+k])+Math.abs(src[at+k+1]-luma[offset+k+1])+Math.abs(src[at+k+2]-luma[offset+k+2]);
+ if(sum>cut)return Infinity
  }
- const estimates=[];
- for(let y=Math.floor(h*.61);y<h-14;y+=Math.max(9,h>>4))for(let x=14;x<w-14;x+=Math.max(10,w>>3)){
- const at=y*w+x,src=old.luma;
- if(Math.abs(src[at-2]-src[at+2])+Math.abs(src[at-2*w]-src[at+2*w])<15)continue;
- let best=1e8,second=1e8,bx=0,by=0;
- for(let j=-9;j<=9;j++)for(let i=-8;i<=8;i++){
- let err=0;
- for(let r=-2;r<=2;r++)for(let k=-2;k<=2;k++)err+=Math.abs(src[at+r*w+k]-luma[at+(r+j)*w+i+k]);
+ return sum
+ }
+ let best=Infinity,second=Infinity,bx=0,by=0;
+ for(let j=Math.max(3,cy-radius);j<=Math.min(h-4,cy+radius);j++){
+ for(let i=Math.max(3,cx-radius);i<=Math.min(w-4,cx+radius);i++){
+ const err=cost(i,j,Math.min(420,second));
  if(err<best){second=best;best=err;bx=i;by=j}else if(err<second)second=err
+ }}
+ if(best>395||second<=best*1.055)continue;
+ const sub=(l,r)=>limit((l-r)/(2*Math.max(1,l+r-2*best)),.5);
+ const ux=bx+sub(cost(bx-1,by),cost(bx+1,by)),uy=by+sub(cost(bx,by-1),cost(bx,by+1));
+ const match=rayAt((ux-w/2)/f,(uy-h/2)/f,pose);
+ features.push([px,py,ux-px,uy-py]);
+ if(direction[1]>-.185||match[1]>-.185)continue;
+ const k=-eye.y/direction[1],j=-eye.y/match[1];
+ const ax=direction[0]*k,az=direction[2]*k,xx=match[0]*j,zz=match[2]*j;
+ ground.push([ax-xx,az-zz,xx,zz])
  }
- if(best>345||best>=second*.9)continue;
- const a=floor(x,y,old.yaw,old.pitch),b=floor(x+bx,y+by,yaw,pitch);
- if(a&&b)estimates.push([a[0]-b[0],a[1]-b[1],b[0],b[1]])
- }
- if(estimates.length<5)return;
- const mx=median(estimates.map(v=>v[0])),mz=median(estimates.map(v=>v[1]));
- if(Math.hypot(mx,mz)<.014||Math.hypot(mx,mz)>.25)return;
- if(estimates.filter(([x,z])=>Math.hypot(x-mx,z-mz)<.075).length<estimates.length*.55)return;
- // Estimate a uniform change in projected floor scale separately from walking.
+ const travel=Math.min(.56,(t-old.t)*.0028+.04);
+ if(ground.length>=4){
+ const mx=median(ground.map(a=>a[0])),mz=median(ground.map(a=>a[1]));
+ const votes=ground.filter(([x,z])=>Math.hypot(x-mx,z-mz)<.085+.18*Math.hypot(mx,mz));
+ if(votes.length>=Math.max(4,ground.length*.43)&&Math.hypot(mx,mz)<=travel){
  const slopes=[];
- for(let i=0;i<estimates.length;i++)for(let j=i+1;j<estimates.length;j++){
- const a=estimates[i],b=estimates[j],x=a[2]-b[2],z=a[3]-b[3],d=x*x+z*z;
+ for(let i=0;i<votes.length;i++)for(let j=i+1;j<votes.length;j++){
+ const a=votes[i],b=votes[j],x=a[2]-b[2],z=a[3]-b[3],d=x*x+z*z;
  if(d>1.44)slopes.push(((a[0]-b[0])*x+(a[1]-b[1])*z)/d)
  }
  let scale=0;
- if(slopes.length>=20){
+ if(slopes.length>=15){
  const k=median(slopes);
- if(Math.abs(k)>.006&&Math.abs(k)<.085&&median(slopes.map(s=>Math.abs(s-k)))<.013)scale=k
+ if(Math.abs(k)>.005&&Math.abs(k)<.09&&median(slopes.map(s=>Math.abs(s-k)))<.014)scale=k
  }
- const updatedHeight=Math.min(2.4,Math.max(.22,eye.y*(1+scale)));
- scale=updatedHeight/eye.y-1;eye.y=updatedHeight;
- eye.x+=median(estimates.map(a=>a[0]-scale*a[2]));
- eye.z+=median(estimates.map(a=>a[1]-scale*a[3]))
+ const newY=Math.min(2.4,Math.max(.22,eye.y*(1+scale)));
+ scale=newY/eye.y-1;
+ const dx=median(votes.map(a=>a[0]-scale*a[2])),dz=median(votes.map(a=>a[1]-scale*a[3]));
+ if(Math.hypot(dx,dz)>travel)return;
+ if(Math.hypot(dx,dz,newY-eye.y)<.009){
+ if(t-old.t<260)flow=old;
+ return
+ }
+ eye.x+=dx;eye.z+=dz;eye.y=newY;return
+ }
+ }
+ // A textureless floor may leave only furniture or wall features.
+ // Use their robust relative expansion, never a constant walking speed.
+ if(features.length<6||!anchor)return;
+ const rates=[];
+ for(let i=0;i<features.length;i++)for(let j=i+1;j<features.length;j++){
+ const a=features[i],b=features[j],dx=a[0]-b[0],dy=a[1]-b[1],len=dx*dx+dy*dy;
+ if(len>(.24*Math.min(w,h))**2)rates.push((dx*(a[2]-b[2])+dy*(a[3]-b[3]))/len)
+ }
+ if(rates.length<12)return;
+ const expansion=median(rates);
+ if(Math.abs(expansion)<.005){if(t-old.t<230)flow=old;return}
+ if(Math.abs(expansion)>.18||median(rates.map(v=>Math.abs(v-expansion)))>.013+Math.abs(expansion)*.6)return;
+ const d=Math.hypot(anchor.x-eye.x,anchor.z-eye.z);
+ const dz=limit(Math.min(4,d)*expansion/(1+expansion),travel);
+ eye.x+=Math.sin(pose[0])*dz;eye.z-=Math.cos(pose[0])*dz
 }
 function showPerson(t){
  if(real)return;
@@ -1114,10 +1171,10 @@ function showPerson(t){
  }
  layer.hidden=false;
  const dt=Math.min(.1,Math.max(0,(t-p.time)/1000));p.time=t;
- const [a,b]=angles(),x=eye.x-anchor.x,z=eye.z-anchor.z;
+ const [a,b,bank]=angles(),x=eye.x-anchor.x,z=eye.z-anchor.z;
  lens.position.set(anchor.x+(x*Math.cos(orbit)+z*Math.sin(orbit))*zoom,mode===3?1.03:eye.y,anchor.z+(z*Math.cos(orbit)-x*Math.sin(orbit))*zoom);
- lens.rotation.set(b+level,-a+orbit,0,'YXZ');
- lens.fov=mode===3?42:58;lens.updateProjectionMatrix();
+ lens.rotation.set(b+(mode===3?level:0),-a+orbit,bank,'YXZ');
+ lens.fov=mode===3?42:2*Math.atan(cameraSpan()/2)*180/Math.PI;lens.updateProjectionMatrix();
  act(p,dt);drawOcclusion(t);renderer.render(scene,lens)
 }
 function draw(t){
@@ -1175,7 +1232,7 @@ c.onpointermove=e=>{
  const a=e.clientX-gesture.x,b=e.clientY-gesture.y;
  if(gesture.gap){zoom=Math.max(.24,Math.min(2.4,gesture.zoom*gesture.gap/Math.max(1,fingers())));gesture.drag=true}
  else if(Math.hypot(a,b)>6||gesture.drag){
- gesture.drag=true;orbit=gesture.orbit-a/innerWidth*4;level=limit(gesture.level+b/innerHeight*1.2,.94)
+ gesture.drag=true;orbit=gesture.orbit-a/innerWidth*4;if(mode===3)level=limit(gesture.level+b/innerHeight*1.2,.94)
  }
 };
 c.onpointerup=e=>{
@@ -1262,10 +1319,12 @@ $('#start').onclick=async()=>{
  let id=++attempt;$('#start').disabled=true;
  $('#msg').textContent='カメラを起動しています…';
  try{
- try{window.DeviceOrientationEvent?.requestPermission?.().catch(()=>{})}catch{}
+ let denied=false;
+ try{if(window.DeviceOrientationEvent?.requestPermission)denied=(await DeviceOrientationEvent.requestPermission())!=='granted'}catch{denied=true}
+ if(id!==attempt)return;
  let s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
  if(attempt!==id){s.getTracks().forEach(t=>t.stop());return}
- stream=s;v.srcObject=s;await v.play();if(id===attempt)enter(1)
+ stream=s;v.srcObject=s;await v.play();if(id===attempt){enter(1);if(denied)hint('傾きの補正にはモーションセンサーの許可が必要です')}
  }catch(e){if(id===attempt){stop();$('#msg').textContent=isSecureContext?'カメラを利用できません。許可設定を確認するか、下の体験版を試してください。':'カメラにはHTTPS接続が必要です。'}}
 };
 $('#meet').onclick=()=>{stop();enter(3)};
