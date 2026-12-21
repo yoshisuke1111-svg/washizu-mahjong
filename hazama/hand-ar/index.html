@@ -187,7 +187,7 @@ function shotState(now){
  if(split){dims=v(1,1,1).multiplyScalar(previous.s);for(const axis of axes)dims.setComponent(axis,previous.s*.49);dims.lerp(v(size,size,size),ease)}
  const offsetY=previous.clearance+(current.clearance-previous.clearance)*u;
  const center=hand.center.clone().addScaledVector(hand.normal,offsetY+.004*(1+Math.sin((now-held.start)*.0026)));
- if(mode==='demo'){const spread=Math.max(0,n-1+u);center.z-=spread*.205;center.y-=spread*.032}
+ if(mode==='demo'){const spread=Math.max(0,n-1+u);center.z-=spread*.14;center.y-=spread*.032}
  const y=hand.normal.clone().normalize(),x=(hand.across||v(1,0,0)).clone().addScaledVector(y,-(hand.across||v(1,0,0)).dot(y)).normalize();
  if(x.lengthSq()<.01)x.set(1,0,0).addScaledVector(y,-y.x).normalize();
  const z=x.clone().cross(y).normalize(),quat=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(x,y,z));
