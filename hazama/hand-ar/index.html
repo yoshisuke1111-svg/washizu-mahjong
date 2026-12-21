@@ -11,7 +11,11 @@
 import * as T from 'https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js';
 const $=s=>document.getElementById(s), v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z), clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const video=$('video'), canvas=$('scene'), scene=new T.Scene(), cam=new T.PerspectiveCamera(60,1,.02,60);
-const renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true,powerPreference:'high-performance'});
+let renderer, fallbackCtx=null, fallbackHand=null;
+try{renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true,powerPreference:'high-performance'})}catch(err){
+ const replacement=canvas.cloneNode(false);canvas.replaceWith(replacement);fallbackCtx=replacement.getContext('2d',{alpha:true});
+ renderer={ratio:1,setClearColor(){},setPixelRatio(r){this.ratio=r},setSize(w,h){replacement.width=Math.round(w*this.ratio);replacement.height=Math.round(h*this.ratio);fallbackCtx.setTransform(this.ratio,0,0,this.ratio,0,0)},render(){}}
+}
 renderer.setClearColor(0x000000,0);renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
 const max=1024, tmp=new T.Object3D(), q=new T.Quaternion(), fixedEuler=new T.Euler();
 const geometry=new T.BoxGeometry(1,1,1);
@@ -59,7 +63,7 @@ function onHands(res){const now=performance.now(),L=res.multiHandLandmarks?.[0];
  if(held){if(now-held.start>240&&dt>.065&&vel.length()>Number($('sens').value)&&hand.center.distanceTo(first.p)>.05){fire(vel,now)}}
  if(!held)status(match?'手の形を認識中':'人差し指を中指に重ねる');
 }
-function updateOcclusion(p,width){handGroup.visible=true;const arr=palmGeo.attributes.position.array,poly=[0,1,5,9,13,17,0];let j=0;for(let i=1;i<poly.length-1;i++){for(const a of [p[0],p[poly[i]],p[poly[i+1]]]){arr[j++]=a.x;arr[j++]=a.y;arr[j++]=a.z}}while(j<arr.length)arr[j++]=0;palmGeo.attributes.position.needsUpdate=true;for(let i=0;i<bones.length;i++){const [a,b]=bones[i],m=boneMesh[i],d=p[b].clone().sub(p[a]),r=width*(a===0?.12:.078);m.position.copy(p[a]).lerp(p[b],.5);m.quaternion.setFromUnitVectors(v(0,1,0),d.clone().normalize());m.scale.set(r,Math.max(r,d.length()/3),r)}}
+function updateOcclusion(p,width){fallbackHand=p;handGroup.visible=true;const arr=palmGeo.attributes.position.array,poly=[0,1,5,9,13,17,0];let j=0;for(let i=1;i<poly.length-1;i++){for(const a of [p[0],p[poly[i]],p[poly[i+1]]]){arr[j++]=a.x;arr[j++]=a.y;arr[j++]=a.z}}while(j<arr.length)arr[j++]=0;palmGeo.attributes.position.needsUpdate=true;for(let i=0;i<bones.length;i++){const [a,b]=bones[i],m=boneMesh[i],d=p[b].clone().sub(p[a]),r=width*(a===0?.12:.078);m.position.copy(p[a]).lerp(p[b],.5);m.quaternion.setFromUnitVectors(v(0,1,0),d.clone().normalize());m.scale.set(r,Math.max(r,d.length()/3),r)}}
 function lattice(n){const count=4**n;if(n===0)return [v()];const pts=[];const golden=2.399963229728653;for(let i=0;i<count;i++){const z=1-2*(i+.5)/count,r=Math.sqrt(Math.max(0,1-z*z)),rad=Math.cbrt((i+.5)/count);pts.push(v(Math.cos(i*golden)*r*rad,z*rad,Math.sin(i*golden)*r*rad))}return pts}
 const layouts=Array.from({length:6},(_,n)=>lattice(n));
 function makeHeld(now){if(!hand)return;held={start:now,stage:0};status('生成中');}
@@ -72,13 +76,36 @@ function clearWalls(){for(const wall of walls)scene.remove(wall.mesh);walls=[]}
 function addWall(furniture=false){if(!mode)return;const dist=Number($('dist').value),normal=v(0,0,1).applyQuaternion(cam.quaternion),pos=v(0,0,-dist).applyQuaternion(cam.quaternion),size=furniture?1.0:12;const mesh=new T.Mesh(new T.PlaneGeometry(size,size),invis);mesh.position.copy(pos);mesh.quaternion.copy(cam.quaternion);mesh.renderOrder=-10;scene.add(mesh);walls.push({p:pos,n:normal,q:cam.quaternion.clone().invert(),size,mesh});if(walls.length>15){scene.remove(walls[0].mesh);walls.shift()}flash((furniture?'家具':'着弾面')+'を登録（'+dist.toFixed(1)+' m）');$('panel').hidden=true}
 function impact(b,next){for(const wall of walls){const a=b.p.clone().sub(wall.p).dot(wall.n),z=next.clone().sub(wall.p).dot(wall.n);if(a>0&&z<=0){const h=b.p.clone().lerp(next,a/(a-z)),local=h.clone().sub(wall.p).applyQuaternion(wall.q);if(Math.abs(local.x)<=wall.size/2&&Math.abs(local.y)<=wall.size/2)return h}}return null}
 let lastHit=0;function explode(p,s){if(particles.length<1800){const count=s>.025?9:3;for(let i=0;i<count;i++){particles.push({p:p.clone(),vel:v(Math.random()-.5,Math.random()-.5,Math.random()-.5).normalize().multiplyScalar(.6+Math.random()*2),s:clamp(s*.2,.006,.026),life:.25+Math.random()*.25,max:.5})}}if(performance.now()-lastHit>150){lastHit=performance.now();sfx(true)}}
+const fallbackVertices=[v(-.5,-.5,-.5),v(.5,-.5,-.5),v(.5,.5,-.5),v(-.5,.5,-.5),v(-.5,-.5,.5),v(.5,-.5,.5),v(.5,.5,.5),v(-.5,.5,.5)];
+const fallbackFaces=[[0,1,2,3],[4,7,6,5],[0,4,5,1],[3,2,6,7],[1,5,6,2],[0,3,7,4]];
+function drawFallback(items){
+ const c=fallbackCtx,w=innerWidth,h=innerHeight;cam.updateMatrixWorld(true);c.clearRect(0,0,w,h);
+ const inverse=cam.quaternion.clone().invert(),f=h/2/Math.tan(cam.fov*Math.PI/360);
+ const proj=p=>{const q=p.clone().applyQuaternion(inverse);if(q.z>-.025)return null;return{x:w/2+q.x*f/-q.z,y:h/2-q.y*f/-q.z,z:q.z}};
+ function occluded(p){for(const wall of walls){if(p.clone().sub(wall.p).dot(wall.n)<0){const ray=p.clone(),den=ray.dot(wall.n);if(Math.abs(den)<.0001)continue;const k=wall.p.dot(wall.n)/den;if(k>0&&k<1){const loc=ray.multiplyScalar(k).sub(wall.p).applyQuaternion(wall.q);if(Math.abs(loc.x)<wall.size/2&&Math.abs(loc.y)<wall.size/2)return true}}}return false}
+ const projected=items.map(b=>({b,scr:proj(b.p)})).filter(o=>o.scr&&!occluded(o.b.p)).sort((a,b)=>a.scr.z-b.scr.z);
+ const drawOne=({b,scr})=>{
+  const r=b.s*f/-scr.z,gsize=Math.max(3,r*1.5);if(scr.x<-gsize||scr.x>w+gsize||scr.y<-gsize||scr.y>h+gsize)return;
+  c.globalCompositeOperation='screen';c.globalAlpha=.68;c.drawImage(glowCanvas,scr.x-gsize,scr.y-gsize,gsize*2,gsize*2);c.globalCompositeOperation='source-over';c.globalAlpha=1;
+  if(r<2.5){c.fillStyle='#c8f9ff';c.fillRect(scr.x-r/2,scr.y-r/2,Math.max(1,r),Math.max(1,r));return}
+  const ps=fallbackVertices.map(p=>proj(p.clone().multiplyScalar(b.s).applyQuaternion(b.q).add(b.p)));
+  if(ps.some(p=>!p))return;
+  const faces=fallbackFaces.map((face,i)=>({face,i,z:face.reduce((s,j)=>s+ps[j].z,0)/4})).sort((a,b)=>a.z-b.z);
+  for(const {face,i} of faces){c.beginPath();face.forEach((j,k)=>k?c.lineTo(ps[j].x,ps[j].y):c.moveTo(ps[j].x,ps[j].y));c.closePath();c.fillStyle=['#80e4f9','#b0f0ff','#52b8d3','#d7fdff','#85d9ed','#4999c0'][i];c.fill();if(r>8){c.lineWidth=.7;c.strokeStyle='#d0fbff';c.stroke()}}
+ };
+ const ph=handGroup.visible&&fallbackHand?fallbackHand.map(proj):null,depth=ph&&ph[0]&&ph[9]?(ph[0].z+ph[9].z)/2:-99;
+ projected.filter(o=>o.scr.z<depth).forEach(drawOne);
+ if(ph&&ph.every(Boolean)){c.globalCompositeOperation='destination-out';c.fillStyle='#000';c.beginPath();[0,1,5,9,13,17].forEach((j,i)=>i?c.lineTo(ph[j].x,ph[j].y):c.moveTo(ph[j].x,ph[j].y));c.closePath();c.fill();c.lineCap='round';for(const [a,b] of bones){c.beginPath();c.moveTo(ph[a].x,ph[a].y);c.lineTo(ph[b].x,ph[b].y);c.lineWidth=Math.max(3,Number($('size').value)/100*.16*f/-ph[a].z);c.strokeStyle='#000';c.stroke()}c.globalCompositeOperation='source-over'}
+ projected.filter(o=>o.scr.z>=depth).forEach(drawOne);
+ for(const p of particles){const s=proj(p.p);if(!s)continue;const rad=Math.max(1,p.s*f/-s.z*p.life/p.max);c.fillStyle='rgba(194,251,255,'+clamp(p.life/p.max,0,1)+')';c.beginPath();c.arc(s.x,s.y,rad,0,Math.PI*2);c.fill()}
+}
 let prev=performance.now();function draw(now){requestAnimationFrame(draw);const dt=clamp((now-prev)/1000,0,.045);prev=now;frame++;if(mode==='ar'&&hasOrientation)cam.quaternion.copy(orientQ);if(!mode)return;
  if(now>flashUntil)note(mode==='demo'?'生成 → スワイプで発射':held?'勢いよく手を振って発射':'発動の手の形を作る');
  if(mode==='ar'&&now-lastSeen>550){held=null;hand=null;handGroup.visible=false;history=[]}
  const list=held&&hand?shotState(now):[];const n=held?clamp(Math.floor((now-held.start)/2000),0,5):0;$('num').textContent=held?4**n:0;$('bar').style.width=held?(n===5?100:((now-held.start)%2000)/20)+'%':'0%';if(held&&calibrating===0)status('直進弾 ／ '+4**n+' 個');
  for(let i=shots.length-1;i>=0;i--){const b=shots[i],next=b.p.clone().addScaledVector(b.vel,dt);b.life-=dt;const hit=impact(b,next);if(hit){explode(hit,b.s);shots.splice(i,1)}else if(b.life<=0){shots.splice(i,1)}else{b.p.copy(next);list.push(b)}}
  let c=0;for(const b of list){if(c>=max*3)break;tmp.position.copy(b.p);tmp.quaternion.copy(b.q);tmp.scale.setScalar(b.s);tmp.updateMatrix();cubes.setMatrixAt(c,tmp.matrix);tmp.quaternion.copy(cam.quaternion);tmp.scale.setScalar(b.s*2.7);tmp.updateMatrix();glow.setMatrixAt(c,tmp.matrix);c++}cubes.count=glow.count=c;cubes.instanceMatrix.needsUpdate=glow.instanceMatrix.needsUpdate=true;
- let pc=0;for(let i=particles.length-1;i>=0;i--){const p=particles[i];p.life-=dt;if(p.life<=0){particles.splice(i,1);continue}p.p.addScaledVector(p.vel,dt);p.vel.multiplyScalar(.96);tmp.position.copy(p.p);tmp.quaternion.identity();tmp.scale.setScalar(p.s*p.life/p.max);tmp.updateMatrix();sparks.setMatrixAt(pc++,tmp.matrix)}sparks.count=pc;sparks.instanceMatrix.needsUpdate=true;renderer.render(scene,cam)}
+ let pc=0;for(let i=particles.length-1;i>=0;i--){const p=particles[i];p.life-=dt;if(p.life<=0){particles.splice(i,1);continue}p.p.addScaledVector(p.vel,dt);p.vel.multiplyScalar(.96);tmp.position.copy(p.p);tmp.quaternion.identity();tmp.scale.setScalar(p.s*p.life/p.max);tmp.updateMatrix();sparks.setMatrixAt(pc++,tmp.matrix)}sparks.count=pc;sparks.instanceMatrix.needsUpdate=true;if(fallbackCtx)drawFallback(list);else renderer.render(scene,cam)}
 requestAnimationFrame(draw);
 $('start').onclick=()=>{initAudio();start()};$('demo').onclick=()=>{initAudio();mode='demo';cam.quaternion.identity();hand={center:v(0,-.27,-1.15),normal:v(0,1,0),length:.19};open();addWall();makeHeld(performance.now())};
 $('settings').onclick=()=>{$('panel').hidden=!$('panel').hidden};$('exit').onclick=stop;
