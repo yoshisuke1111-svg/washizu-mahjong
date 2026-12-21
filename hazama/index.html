@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>狭間 — HAZAMA</title>
+<html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>幻想日和 ｜ 日常のAR</title>
 <style>
 *{box-sizing:border-box;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
 body{margin:0;background:#101110;color:#f6f3e7;font:14px system-ui;overflow:hidden;touch-action:none}
@@ -21,13 +21,49 @@ nav{justify-content:flex-end!important;padding-right:16px;bottom:max(4%,env(safe
 [hidden]{display:none!important}
 @media(max-height:540px){header{left:4%;right:auto}footer{left:auto;right:3%;width:30%}#start{font-size:12px;padding:0 4px}}
 </style>
+<style>
+#home{background:linear-gradient(transparent 55%,#110f24ac 85%);overflow:hidden;isolation:isolate}
+#land{position:absolute;inset:0;z-index:-1;width:100%;height:100%;background:linear-gradient(#212340,#915575 32%,#ffb17f 58%,#39344c 75%,#111124)}
+header{top:max(10%,env(safe-area-inset-top));text-shadow:0 3px 25px #401b37}
+h1{font-size:clamp(36px,min(12vw,8vh),80px);letter-spacing:.19em;text-indent:.19em}
+small{letter-spacing:.35em;color:#ffdfc8}footer{width:min(88%,350px)}
+#start{background:#fff1de;color:#382436}
+#choose,#demo{font-size:13px;margin-top:10px;height:38px;padding:0 12px}
+#choose{background:#211b35a3}
+#msg{line-height:1.6;color:#fff5ec}
+#actors{pointer-events:none;z-index:1}#play{z-index:2;background:none}
+#pick{position:absolute;bottom:4%;left:14px;background:#21182e9c}
+nav{gap:5px}nav button{padding:0 12px}
+@media(max-height:540px){header{top:15%;left:6%;right:auto}footer{width:43%;right:4%;left:auto}#msg{margin:4px 0}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js"}}</script>
 <video muted autoplay playsinline></video><canvas></canvas>
-<main id="home"><header><h1>狭間</h1><small>HAZAMA</small></header>
-<footer><p id="msg">ふとしたときに、いつもの場所に。</p>
+<canvas id="actors" hidden></canvas><input type="file" id="models" multiple hidden>
+<main id="home"><svg id="land" viewBox="0 0 450 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+<defs>
+<radialGradient id="aura"><stop stop-color="#fff9c7"/><stop offset=".32" stop-color="#ffdd98" stop-opacity=".7"/><stop offset="1" stop-color="#ff9494" stop-opacity="0"/></radialGradient>
+<linearGradient id="hill" x2="0" y2="1"><stop stop-color="#492f51"/><stop offset="1" stop-color="#151229"/></linearGradient>
+<path id="fir" d="M0 0l-9 30 5-2-10 19 7-2-11 26h36L7 45l7 2L4 28l5 2Z"/>
+<g id="gate">
+<path fill="#862f3c" d="M-74 0H74V10H-74ZM-53 9h13l-4 130h-17ZM40 9h13l8 130h-17ZM-72 33H72V42H-72Z"/>
+<path fill="#351f36" d="M-90-14Q0-3 90-14L78 0Q0 7-78 0ZM-10 5H10V34H-10ZM-62 119H-43V141H-62ZM43 119H62V141H43Z"/>
+</g></defs>
+<circle cx="294" cy="425" r="210" fill="url(#aura)"/><circle cx="294" cy="425" r="62" fill="#fff6d8"/>
+<path fill="#ffddcf" opacity=".5" d="M0 371l158 5L0 380ZM450 406l-195 6 195 3ZM450 422l-123 4h123Z"/>
+<path fill="#ac6471" d="M0 506L64 471 93 481 164 444 189 460 213 457 269 488 331 472 374 482 450 436V900H0Z"/>
+<path fill="#764567" d="M0 472L101 512 152 504 235 540 341 487 384 501 450 469V900H0Z"/>
+<g fill="#492f51"><use href="#fir" x="15" y="451"/><use href="#fir" x="47" y="473"/><use href="#fir" x="423" y="469"/><use href="#fir" x="398" y="488"/></g>
+<use href="#gate" transform="translate(177 410) scale(1.05)"/>
+<path fill="url(#hill)" d="M0 507Q71 540 170 537T314 562L450 507V900H0Z"/>
+<path fill="#aa697d" opacity=".55" d="M151 540h53l6 4h-64ZM143 548h71l9 6h-89ZM130 560h96l15 9H116ZM109 577h141l21 14H85ZM76 601h206l35 21H37ZM26 638h304l55 33H0V650Z"/>
+<g fill="#ffe4d1"><circle cx="79" cy="290" r="1.6"/><circle cx="350" cy="95" r="1.2"/><circle cx="133" cy="61" r="1.5"/><circle cx="324" cy="304" r="2"/><circle cx="393" cy="266" r="1.4"/><circle cx="47" cy="410" r="2"/><circle cx="260" cy="525" r="2"/></g>
+</svg>
+<header><h1>幻想日和</h1><small>GENSŌ BIYORI</small></header>
+<footer><p id="msg">いつもの景色に、ふしぎな出会い。</p>
 <button id="start"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 7H7L9 4H15L17 7H22V20H2Z"/><circle cx="12" cy="13" r="4"/></svg>カメラを開く</button>
-<button id="demo">隙間のデモを試す　→</button></footer></main>
+<button id="choose">モデルを選ぶ · VRM</button><button id="demo">隙間をのぞく</button></footer></main>
 <main id="play" hidden><p id="tip" role="status"></p><button id="exit" aria-label="終了">×</button>
-<nav><button id="turn" hidden>横の隙間</button><button id="audio">音 OFF</button></nav></main>
+<button id="pick" hidden>VRM</button><nav><button id="next" hidden>次の子</button><button id="turn" hidden>横の隙間</button><button id="audio">音 OFF</button></nav></main>
 <script>
 'use strict';
 const $=s=>document.querySelector(s), c=$('canvas'),g=c.getContext('2d'), v=$('video'),room=document.createElement('canvas'),r=room.getContext('2d'),bg=document.createElement('canvas'),b=bg.getContext('2d');
@@ -382,12 +418,92 @@ function demo(t){
  }
  g.restore();return [[left,right,0],[left,right,length]]
 }
+const input=$('#models'),layer=$('#actors');
+let person=null,library,renderer,scene,lens,serial=0,files=[],index=0;
+function disposePerson(){
+ if(person){scene.remove(person.root);library.V.VRMUtils.deepDispose(person.root);person=null}
+ layer.hidden=true;$('#next').hidden=true
+}
+function picker(){input.value='';input.click()}
+$('#choose').onclick=$('#pick').onclick=picker;
+input.onchange=()=>{
+ if(!input.files.length)return;
+ files=Array.from(input.files);index=0;loadAvatar()
+};
+$('#next').onclick=()=>{index=(index+1)%files.length;loadAvatar()};
+function status(msg){if(mode===1)hint(msg);else $('#msg').textContent=msg}
+async function loadAvatar(){
+ const token=++serial,file=files[index];
+ status('モデルを読み込んでいます…');
+ try{
+ if(!/\.vrm$/i.test(file.name))throw Error('format');
+ const [T,L,V]=await Promise.all([import('three'),import('https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/loaders/GLTFLoader.js'),import('https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.1.3/lib/three-vrm.module.min.js')]);
+ if(token!==serial)return;
+ library={T,V};
+ const mgr=new T.LoadingManager();
+ mgr.setURLModifier(url=>{if(!/^(blob:|data:)/.test(url))throw Error('external');return url});
+ const loader=new L.GLTFLoader(mgr);
+ loader.register(parser=>new V.VRMLoaderPlugin(parser));
+ const asset=await loader.parseAsync(await file.arrayBuffer(),'');
+ const model=asset.userData.vrm;
+ if(token!==serial||!model){V.VRMUtils.deepDispose(asset.scene);if(!model)throw Error('format');return}
+ if(!renderer){
+ renderer=new T.WebGLRenderer({canvas:layer,alpha:true,antialias:true});
+ scene=new T.Scene();lens=new T.PerspectiveCamera(42,1,.01,80);
+ const light=new T.DirectionalLight(0xfff4e6,2);light.position.set(-2,4,3);
+ scene.add(new T.HemisphereLight(0xffffff,0xe0ccce,1.65),light)
+ }
+ disposePerson();
+ V.VRMUtils.rotateVRM0(model);
+ const bone=name=>model.humanoid.getNormalizedBoneNode(name);
+ for(const [side,k] of [['left',1],['right',-1]]){
+ const arm=bone(side+'UpperArm');if(arm)arm.rotation.z=-k*1.22;
+ }
+ model.update(0);
+ const box=new T.Box3().setFromObject(model.scene),height=box.max.y-box.min.y;
+ if(!Number.isFinite(height)||height<=0)throw Error('format');
+ const root=new T.Group();root.add(model.scene);root.scale.setScalar(1.65/height);
+ model.scene.position.y-=box.min.y;
+ scene.add(root);person={model,root,head:bone('head'),chest:bone('chest'),time:0,at:null,yaw:0,pitch:0};
+ $('#next').hidden=files.length<2;
+ status(mode===1?'タップで立ち位置を変更':'モデルを選択しました。カメラを開いてください。')
+ }catch(e){if(token===serial)status('読み込めませんでした。VRMファイルと通信環境を確認してください。')}
+}
+function place(x,y){
+ if(!person)return;
+ person.at=last?.slice()||null;person.yaw=Math.atan((x-.5)*innerWidth/innerHeight*.77);
+ person.pitch=Math.atan((.80-y)*.77)
+}
+function showPerson(t){
+ if(mode!==1||!person){layer.hidden=true;return}
+ const p=person;
+ if(!p.at&&last)p.at=last.slice();
+ if(layer.width!==W||layer.height!==H||lens.aspect!==W/H){
+ renderer.setSize(W,H,false);lens.aspect=W/H;lens.updateProjectionMatrix()
+ }
+ layer.hidden=false;
+ const dt=Math.max(0,Math.min(.1,(t-p.time)/1000));p.time=t;
+ const a=last&&p.at?last[0]-p.at[0]:0,b=last&&p.at?last[1]-p.at[1]:0;
+ const rot=(screen.orientation?.angle||window.orientation||0)*Math.PI/180;
+ const yaw=Math.atan2(Math.sin(a),Math.cos(a));
+ lens.rotation.set(b*Math.cos(rot)-yaw*Math.sin(rot), -yaw*Math.cos(rot)-b*Math.sin(rot),0,'YXZ');
+ lens.position.y=1;
+ const distance=Math.max(3.6,1.35/lens.aspect);
+ p.root.position.set(distance*Math.tan(p.yaw),1+distance*(Math.tan(p.pitch)-.231),-distance);
+ p.root.rotation.y=-p.yaw+.055*Math.sin(t*.00091);
+ if(p.chest)p.chest.rotation.x=.018*Math.sin(t*.002);
+ if(p.head){p.head.rotation.y=.12*Math.sin(t*.00113);p.head.rotation.z=.045*Math.cos(t*.00078)}
+ p.model.expressionManager?.setValue('blink',Math.max(0,1-Math.abs(t%4300-2150)/95));
+ p.model.update(dt);renderer.render(scene,lens)
+}
+
 function draw(t){
  requestAnimationFrame(draw);if(t-prev<(mode===1?45:35))return;prev=t;
+ showPerson(t);
  g.clearRect(0,0,W,H);
  let lines=mode===1?camera(t):mode===2?demo(t):null,alpha=mode===1?opacity:horizontal?smooth((dy-.16)/.45):1;
  if(gain)gain.gain.setTargetAtTime(sound&&lines ? .014*alpha*alpha : 0,ac.currentTime,.1);
- if(!lines){if(!mode)g.drawImage(bg,0,0);return;}
+ if(!lines)return;
  // The edge itself never shifts with the pulse. Only the faint light changes.
  if(horizontal&&alpha<.85&&(mode===2||track?.floorGap)){
  let strength=mode===2?1:smooth((t-began-370)/600)*clamp(1-(t-seen-240)/400);
@@ -421,6 +537,7 @@ requestAnimationFrame(draw);
 c.onpointerdown=e=>{
  if(mode===1){
  let x=e.clientX/innerWidth,y=e.clientY/innerHeight;
+ if(person&&!track){place(x,y);return}
  target={x,y,until:performance.now()+2000};return}
  if(mode===2){drag=[e.clientX,e.clientY,dx,dy];c.setPointerCapture(e.pointerId)}
 };
@@ -428,13 +545,16 @@ c.onpointermove=e=>{if(drag){dx=limit(drag[2]+(drag[0]-e.clientX)*3/innerWidth);
 c.onlostpointercapture=()=>drag=null;
 $('#turn').onclick=()=>{horizontal=!horizontal;dx=dy=0;hint(horizontal?'上になぞって、目線を下げる':'上になぞって近づく');$('#turn').textContent=horizontal?'縦の隙間':'横の隙間'};
 function enter(m){
+ $('#pick').hidden=m!==1;$('#next').hidden=m!==1||!person||files.length<2;
+ if(person){person.at=null;person.yaw=person.pitch=0}
  mode=m;$('#home').hidden=true;$('#play').hidden=false;reset();target=null;horizontal=false;opacity=0;focused=false;
  $('#turn').hidden=m!==2;$('#turn').textContent='横の隙間';
  if(m===2)hint('上になぞって近づく・左右でのぞく');
- else{$("#tip").hidden=true;addEventListener('deviceorientation',orient)}
+ else{if(person)hint('タップで立ち位置を変更');else $("#tip").hidden=true;addEventListener('deviceorientation',orient)}
 }
 let attempt=0;
 function stop(){
+ layer.hidden=true;$('#msg').textContent=person?'モデルを選択済み':'いつもの景色に、ふしぎな出会い。';
  attempt++;horizontal=false;sound=false;$("#audio").textContent="音 OFF";stream?.getTracks().forEach(t=>t.stop());v.srcObject=null;stream=null;mode=0;removeEventListener('deviceorientation',orient);last=null;reset();$('#home').hidden=false;$('#play').hidden=true;$('#start').disabled=false;ac?.suspend()
 }
 $('#start').onclick=async()=>{
