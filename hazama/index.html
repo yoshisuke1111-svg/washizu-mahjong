@@ -61,10 +61,27 @@ nav{gap:5px}nav button{padding:0 12px}
 <header><h1>幻想日和</h1><small>GENSŌ BIYORI</small></header>
 <footer><p id="msg">いつもの景色に、ふしぎな出会い。</p>
 <button id="start"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 7H7L9 4H15L17 7H22V20H2Z"/><circle cx="12" cy="13" r="4"/></svg>カメラを開く</button>
-<button id="choose">モデルを追加</button><button hidden id="forget" style="padding:0 8px;font-size:12px">登録解除</button><button id="demo">隙間をのぞく</button></footer></main>
+<button id="meet">試しに会う</button><button hidden id="forget" style="padding:0 8px;font-size:12px">登録解除</button><button id="demo">隙間をのぞく</button><button id="credit">作品情報</button></footer></main>
 <main id="play" hidden><p id="tip" role="status"></p><button id="exit" aria-label="終了">×</button>
-<nav><button id="turn" hidden>横の隙間</button><button id="audio">音 OFF</button></nav></main>
-<script>
+<nav><button id="another" hidden>次の子</button><button id="turn" hidden>横の隙間</button><button id="audio">音 OFF</button></nav></main>
+<style>
+.preview{height:100dvh;background:radial-gradient(ellipse at 50% 83%,#99778c 0,#44324f 41%,#15152b 100%)}
+#meet,#credit,#demo,#forget{height:38px;margin:8px 0 0;font-size:12px;padding:0 9px;background:#231c33ad}
+dialog{color:#fff4ea;background:#251f35;width:min(84vw,380px);border:1px solid #ffffff40;border-radius:20px;line-height:1.7;max-height:78vh;overflow:auto;touch-action:pan-y}
+dialog *{touch-action:pan-y}dialog a{color:#ffdbab}dialog::backdrop{background:#120e20b0}
+</style>
+<dialog id="authors"><form method="dialog" style="float:right"><button aria-label="閉じる">×</button></form>
+<h2>幻想日和</h2>東方Projectの非公式二次創作です。<br>原作　上海アリス幻樂団／ZUN
+<h3>モデル・配布元</h3>
+sav式 ／ Savlietion<br>
+<a href="https://bowlroll.net/file/284523" target="_blank" rel="noopener">因幡てゐ</a> ・
+<a href="https://bowlroll.net/file/289734" target="_blank" rel="noopener">比那名居天子・永江衣玖</a> ・
+<a href="https://bowlroll.net/file/295855" target="_blank" rel="noopener">宮出口瑞霊</a><br><br>
+<a href="https://bowlroll.net/file/3409" target="_blank" rel="noopener">鍵山雛</a> ／ BEn<br><br>
+<a href="https://bowlroll.net/file/303789" target="_blank" rel="noopener">喫茶古明地式 古明地さとり</a><br>制作　フテイケイ<br>デザイン元　電脳妖精☆ミント<br>PMX改良　ねるねるね
+<p>モデルは非営利で使用しています。各モデルの利用条件は配布元をご覧ください。</p>
+<button id="choose" onclick="this.closest('dialog').close()">端末のモデルを追加</button>
+</dialog><script>
 'use strict';
 const $=s=>document.querySelector(s), c=$('canvas'),g=c.getContext('2d'), v=$('video'),room=document.createElement('canvas'),r=room.getContext('2d'),bg=document.createElement('canvas'),b=bg.getContext('2d');
 let W,H,S,mode=0,dx=0,dy=0,ax=0,ay=0,base=null,last=null,stream,track=null,initial=0,seed=12,cache='',timer,ac,gain,sound=false;
@@ -425,7 +442,7 @@ function disposePerson(){
  layer.hidden=true
 }
 function picker(){input.value='';input.click()}
-$('#choose').onclick=picker;
+$('#choose').onclick=()=>{$('#authors').close();picker()};
 let zipReady;
 function zipLib(){
  if(!zipReady)zipReady=new Promise((resolve,reject)=>{
@@ -485,6 +502,7 @@ async function mmd(file,T){
  }
  const mesh=await new MMDLoader(manager).setResourcePath('').loadAsync(main);
  await done;
+ for(const mat of mesh.material){mat.emissive?.multiplyScalar(.25);mat.specular?.multiplyScalar(.15)}
  const names={head:'頭',chest:'上半身',leftUpperArm:'左腕',rightUpperArm:'右腕'};
  const blink=mesh.morphTargetDictionary?.['まばたき'];
  return {scene:mesh,missing,humanoid:{getNormalizedBoneNode:key=>mesh.skeleton.getBoneByName(names[key])},
@@ -492,10 +510,11 @@ async function mmd(file,T){
  }finally{for(const url of urls.values())URL.revokeObjectURL(url)}
 }
 // Each entry identifies one model. Keep only the current archive expanded.
+const builtins=['tewi','hina','tenshi','iku','mizuchi','satori'].map(id=>({id,url:'cast/'+id+'.zip'}));
 let roster=[],deck=[],previous='',encounterTimer,importing=false;
 function drawEntry(){
  if(!deck.length){
- deck=roster.slice();
+ deck=builtins.concat(roster);
  for(let i=deck.length-1;i>0;i--){
  const j=Math.floor(Math.random()*(i+1));
  [deck[i],deck[j]]=[deck[j],deck[i]]
@@ -520,7 +539,7 @@ function database(value){
 }
 function summary(){
  $('#forget').hidden=!roster.length;
- $('#msg').textContent=roster.length?roster.length+'体からランダムに登場します。':'いつもの景色に、ふしぎな出会い。'
+ $('#msg').textContent=roster.length?(builtins.length+roster.length)+'体からランダムに登場します。':'いつもの景色に、ふしぎな出会い。'
 }
 const restored=typeof indexedDB==='undefined'?Promise.resolve():database().then(saved=>{
  if(Array.isArray(saved))roster=saved;
@@ -528,29 +547,37 @@ const restored=typeof indexedDB==='undefined'?Promise.resolve():database().then(
 }).catch(()=>{});
 function schedule(delay){
  clearTimeout(encounterTimer);
- if(mode===1&&roster.length)encounterTimer=setTimeout(encounter,delay)
+ if(mode===1||mode===3)encounterTimer=setTimeout(encounter,delay)
 }
 async function encounter(){
  const token=++serial;
  clearTimeout(encounterTimer);
  await restored;
- if(mode!==1||token!==serial||importing||!roster.length)return;
+ if((mode!==1&&mode!==3)||token!==serial||importing)return;
  const entry=drawEntry();
  try{
- const choices=await unpack(entry.source);
+ if(!person)hint('誰かの気配がする…');
+ let archive=entry.source;
+ if(entry.url){
+ const response=await fetch(entry.url,{signal:AbortSignal.timeout?AbortSignal.timeout(45000):undefined});
+ if(!response.ok)throw Error('asset');
+ archive=new File([await response.blob()],entry.id+'.zip')
+ }
+ const choices=await unpack(archive);
  if(token!==serial)return;
- const file=choices.find(f=>f.name===entry.name);
+ const file=entry.url?choices[0]:choices.find(f=>f.name===entry.name);
  if(!file)throw Error('missing');
  await loadAvatar(file,token);
  if(token!==serial)return;
- place(.29+Math.random()*.42,.74+Math.random()*.14);
+ if(!person.model.missing)$('#tip').hidden=true;
+ place(mode===3 ? .5:.34+Math.random()*.32,mode===3 ? .79:.75+Math.random()*.09);
  layer.style.opacity='0';
  layer.animate?.([{opacity:0},{opacity:1}],{duration:650});
  layer.style.opacity='1';
- if(roster.length>1)schedule(30000+Math.random()*30000)
+ if(mode===1)schedule(30000+Math.random()*30000)
  }catch(e){
  if(token!==serial)return;
- if(deck.length)schedule(500);
+ console.warn(entry.id,e);if(deck.length)schedule(500);
  else hint('モデルを読み込めませんでした。ファイルと通信環境を確認してください。')
  }
 }
@@ -598,8 +625,8 @@ const isMMD=/\.pm[dx]$/i.test(file.name);if(!isMMD&&!/\.vrm$/i.test(file.name))t
  if(!renderer){
  renderer=new T.WebGLRenderer({canvas:layer,alpha:true,antialias:true});
  scene=new T.Scene();lens=new T.PerspectiveCamera(42,1,.01,80);
- const light=new T.DirectionalLight(0xfff4e6,2);light.position.set(-2,4,3);
- scene.add(new T.HemisphereLight(0xffffff,0xe0ccce,1.65),light)
+ const light=new T.DirectionalLight(0xfff4e6,1.05);light.position.set(-2,4,3);
+ scene.add(new T.HemisphereLight(0xffffff,0xe0ccce,.88),light)
  }
  disposePerson();
  if(!isMMD)V.VRMUtils.rotateVRM0(model);
@@ -621,7 +648,7 @@ function place(x,y){
  person.pitch=Math.atan((.80-y)*.77)
 }
 function showPerson(t){
- if(mode!==1||!person){layer.hidden=true;return}
+ if((mode!==1&&mode!==3)||!person){layer.hidden=true;return}
  const p=person;
  if(!p.at&&last)p.at=last.slice();
  if(layer.width!==W||layer.height!==H||lens.aspect!==W/H){
@@ -693,14 +720,14 @@ $('#turn').onclick=()=>{horizontal=!horizontal;dx=dy=0;hint(horizontal?'上に�
 function enter(m){
 
  if(person){person.at=null;person.yaw=person.pitch=0}
- mode=m;$('#home').hidden=true;$('#play').hidden=false;reset();target=null;horizontal=false;opacity=0;focused=false;
+ $('#another').hidden=m!==3;$('#audio').hidden=m===3;document.body.classList.toggle('preview',m===3);mode=m;$('#home').hidden=true;$('#play').hidden=false;reset();target=null;horizontal=false;opacity=0;focused=false;
  $('#turn').hidden=m!==2;$('#turn').textContent='横の隙間';
  if(m===2)hint('上になぞって近づく・左右でのぞく');
- else{encounter(); $("#tip").hidden=true;addEventListener('deviceorientation',orient)}
+ else if(m===3){encounter()}else{encounter(); $("#tip").hidden=true;addEventListener('deviceorientation',orient)}
 }
 let attempt=0;
 function stop(){
- ++serial;clearTimeout(encounterTimer);disposePerson();summary();
+ document.body.classList.remove('preview');++serial;clearTimeout(encounterTimer);disposePerson();summary();
  attempt++;horizontal=false;sound=false;$("#audio").textContent="音 OFF";stream?.getTracks().forEach(t=>t.stop());v.srcObject=null;stream=null;mode=0;removeEventListener('deviceorientation',orient);last=null;reset();$('#home').hidden=false;$('#play').hidden=true;$('#start').disabled=false;ac?.suspend()
 }
 $('#start').onclick=async()=>{
@@ -713,6 +740,9 @@ $('#start').onclick=async()=>{
  stream=s;v.srcObject=s;await v.play();if(id===attempt)enter(1)
  }catch(e){if(id===attempt){stop();$('#msg').textContent=isSecureContext?'カメラを利用できません。許可設定を確認するか、下の体験版を試してください。':'カメラにはHTTPS接続が必要です。'}}
 };
+$('#meet').onclick=()=>{stop();enter(3)};
+$('#another').onclick=()=>encounter();
+$('#credit').onclick=()=>$('#authors').showModal();
 $('#demo').onclick=()=>{stop();enter(2)};
 $('#exit').onclick=stop;addEventListener('pagehide',stop);document.addEventListener('visibilitychange',()=>{if(document.hidden&&stream)stop()});
 $('#audio').onclick=()=>{
