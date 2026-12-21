@@ -64,7 +64,7 @@ nav{gap:5px}nav button{padding:0 12px}
 <button hidden id="xr">空間AR</button><button id="meet">試しに会う</button><button hidden id="forget" style="padding:0 8px;font-size:12px">登録解除</button><button id="demo">隙間をのぞく</button><button id="credit">作品情報</button></footer></main>
 <main id="play" hidden><p id="tip" role="status"></p><button id="exit" aria-label="終了">×</button>
 <section id="meter" hidden>
-<button id="ranges" aria-label="距離と測定設定">床 ―　壁 ―</button>
+<button id="ranges" aria-label="配置の調整">配置調整</button>
 <div id="settings" hidden><div id="note"></div>
 <div id="manual"><label>カメラの基準高　<span id="centimeters"></span>
 <input type="range" id="height" min="25" max="230" step="1"></label><button id="mark">壁を指定</button></div>
@@ -83,7 +83,7 @@ dialog *{touch-action:pan-y}dialog a{color:#ffdbab}dialog::backdrop{background:#
 </style>
 <dialog id="authors"><form method="dialog" style="float:right"><button aria-label="閉じる">×</button></form>
 <h2>幻想日和</h2>東方Projectの非公式二次創作です。<br>原作　上海アリス幻樂団／ZUN
-<h3>モデル・配布元</h3>
+<p>家具認識　SegFormer B0（ADE20K）／ NVIDIA・Xenova・ONNX Runtime Web。映像は端末内で処理します。</p><h3>モデル・配布元</h3>
 sav式 ／ Savlietion<br>
 <a href="https://bowlroll.net/file/284523" target="_blank" rel="noopener">因幡てゐ</a> ・
 <a href="https://bowlroll.net/file/289734" target="_blank" rel="noopener">比那名居天子・永江衣玖</a> ・
@@ -407,6 +407,152 @@ function locate(a,data,n,m,t,picked){
  return update(a,t,n,m,picked)
 }
 
+// Segment the camera crop locally. Only model weights and the runtime are fetched.
+function segmentWorker(){
+ const cdn='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.17.3/dist/';
+ const model='https://huggingface.co/Xenova/segformer-b0-finetuned-ade-512-512/resolve/main/onnx/model_quantized.onnx';
+ const furniture=new Set([7,10,12,15,17,19,23,24,30,31,33,35,37,38,39,41,42,44,45,50,55,56,57,62,64,65,69,70,71,73,74,75,89,97,99,107,110,117,118,129,143]);
+ let session;
+ async function start(){
+  importScripts(cdn+'ort.wasm.min.js');
+  ort.env.wasm.wasmPaths=cdn;ort.env.wasm.numThreads=1;
+  session=await ort.InferenceSession.create(model,{executionProviders:['wasm']});
+  postMessage({ready:true})
+ }
+ onmessage=async({data:{rgba,w,h,view}})=>{
+  try{
+   const n=w*h,arr=new Float32Array(3*n);
+   for(let k=0;k<3;k++){
+    const mean=[.485,.456,.406][k],sd=[.229,.224,.225][k];
+    for(let i=0;i<n;i++)arr[n*k+i]=(rgba[4*i+k]/255-mean)/sd
+   }
+   const {logits}=await session.run({pixel_values:new ort.Tensor('float32',arr,[1,3,h,w])});
+   const [,classes,rows,cols]=logits.dims,N=rows*cols,labels=new Uint8Array(N);
+   for(let i=0;i<N;i++){
+    let top=0;
+    for(let j=1;j<classes;j++)if(logits.data[j*N+i]>logits.data[top*N+i])top=j;
+    if(furniture.has(top))labels[i]=top
+   }
+   postMessage({labels,cols,rows,view,rgba,w,h},[labels.buffer,rgba.buffer])
+  }catch(e){postMessage({error:String(e)})}
+ };
+ start().catch(e=>postMessage({error:String(e)}))
+}
+let segmenter=null,maskPlane=null,maskResult=null,visionReady=false,inFlight=false,lastJob=-1000;
+const smallView=document.createElement('canvas'),smallCtx=smallView.getContext('2d',{willReadFrequently:true});
+function endVision(){
+ segmenter?.terminate();segmenter=null;maskResult=null;inFlight=visionReady=false;
+ if(maskPlane)maskPlane.visible=false
+}
+function startVision(){
+ endVision();
+ if(real||mode!==1||!window.Worker)return;
+ const source=URL.createObjectURL(new Blob(['('+segmentWorker.toString()+')()'],{type:'text/javascript'}));
+ function failed(e){console.warn('Furniture segmentation unavailable',e);endVision()}
+ try{
+  const worker=segmenter=new Worker(source);
+  worker.onerror=e=>{if(segmenter===worker)failed(e.message)};
+  worker.onmessage=({data})=>{
+   if(worker!==segmenter)return;
+   if(data.error){failed(data.error);return}
+   if(data.ready){visionReady=true;return}
+   inFlight=false;if(!maskResult)walls=walls.filter(w=>w.source!=='auto');maskResult=buildDepth(data)
+  }
+ }catch(e){failed(e)}finally{URL.revokeObjectURL(source)}
+}
+// Estimate depth for each connected object from its contact with the floor.
+// For clipped desks the upper edge also supplies a height cue.
+function buildDepth(frame){
+ const {labels,rows,cols,view,rgba,w,h}=frame;
+ const field=new Float32Array(labels.length),seen=new Uint8Array(labels.length);
+ const tables=[15,33,45,56,64,70,73];
+ const project=(v,height)=>{
+  const den=(v-.5)*1.11*Math.cos(view.pitch)-Math.sin(view.pitch);
+  return den>.045&&view.y>height?(view.y-height)/den:Infinity
+ };
+ for(let i=0;i<labels.length;i++){
+  if(!labels[i]||seen[i])continue;
+  const group=[i],tag=labels[i];seen[i]=1;
+  for(let k=0;k<group.length;k++){
+   const a=group[k];
+   for(const b of [a-cols,a+cols,a-1,a+1]){
+    if(!seen[b]&&labels[b]===tag&&Math.abs(b%cols-a%cols)<=1){seen[b]=1;group.push(b)}
+   }
+  }
+  if(group.length<5)continue;
+  group.sort((a,b)=>a-b);
+  const top=(Math.floor(group[Math.floor(group.length*.025)]/cols)+.5)/rows;
+  const bottom=(Math.floor(group[Math.floor(group.length*.986)]/cols)+1)/rows;
+  let z=project(bottom,0);
+  if(tables.includes(tag)){
+   const zTop=project(top,tag===64 ? .44:.74);
+   if(bottom>.96||bottom-top<.29)z=Math.min(z,zTop)
+  }
+  if(bottom>.97&&top<.94)z=Math.min(z,1.45);
+  if(z>.15&&z<10)for(const a of group)field[a]=z
+ }
+ // Joint bilateral upsampling keeps the cutout on strong colour edges.
+ const out=new Uint8Array(w*h);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const a=4*(y*w+x),u=(x+.5)*cols/w-.5,v=(y+.5)*rows/h-.5;
+  const ix=Math.round(u),iy=Math.round(v);
+  let sum=0,fg=0,depth=0;
+  for(let j=Math.max(0,iy-1);j<=Math.min(rows-1,iy+1);j++)
+   for(let i=Math.max(0,ix-1);i<=Math.min(cols-1,ix+1);i++){
+    const b=4*(Math.floor((j+.5)*h/rows)*w+Math.floor((i+.5)*w/cols));
+    const d=Math.abs(rgba[a]-rgba[b])+Math.abs(rgba[a+1]-rgba[b+1])+Math.abs(rgba[a+2]-rgba[b+2]);
+    const weight=1/((.24+(i-u)**2+(j-v)**2)*(1+d*d*.00065));
+    sum+=weight;const z=field[j*cols+i];if(z){fg+=weight;depth+=weight*z}
+   }
+  if(fg>.45*sum)out[y*w+x]=Math.min(255,Math.round(depth/fg*25))
+ }
+ return {w,h,out,view}
+}
+function updateVision(t,n,m){
+ if(!visionReady||inFlight||!eye||t-lastJob<200||real)return;
+ const w=n>m?352:256,h=n>m?256:352;
+ if(smallView.width!==w||smallView.height!==h){smallView.width=w;smallView.height=h}
+ smallCtx.drawImage(scan,0,0,w,h);
+ const rgba=smallCtx.getImageData(0,0,w,h).data,[yaw,pitch]=angles();
+ const view={t,yaw,pitch,x:eye.x,y:eye.y,z:eye.z,ratio:n/m};
+ segmenter.postMessage({rgba,w,h,view},[rgba.buffer]);inFlight=true;lastJob=t
+}
+function drawOcclusion(t){
+ if(maskPlane)maskPlane.visible=false;
+ if(!maskResult||mode!==1||real||!eye)return;
+ const {out,w,h,view}=maskResult,[yaw,pitch]=angles();
+ const dyaw=Math.atan2(Math.sin(yaw-view.yaw),Math.cos(yaw-view.yaw)),dp=pitch-view.pitch;
+ if(Math.abs(view.ratio-W/H)>.04||t-view.t>2300||Math.hypot(dyaw,dp)>.20)return;
+ const T=library.T;
+ if(!maskPlane){
+  const mat=new T.ShaderMaterial({
+   uniforms:{mask:{value:null},shift:{value:new T.Vector2()},travel:{value:new T.Vector3()}},
+   colorWrite:false,depthTest:true,depthWrite:true,
+   vertexShader:'varying vec2 screenUV;void main(){screenUV=vec2(uv.x,1.-uv.y);gl_Position=vec4(position.xy,0.,1.);}',
+   fragmentShader:`uniform mat4 projectionMatrix;varying vec2 screenUV;uniform sampler2D mask;uniform vec2 shift;uniform vec3 travel;
+   void main(){
+    vec2 p=screenUV+shift;
+    float d=texture2D(mask,p).r*10.2;
+    p+=(travel.xy-(screenUV-.5)*travel.z)/max(1.,d);
+    if(any(lessThan(p,vec2(0.)))||any(greaterThan(p,vec2(1.))))discard;
+    float z=texture2D(mask,p).r*10.2-travel.z;
+    if(z<.12||z+travel.z<.01)discard;
+    vec4 clip=projectionMatrix*vec4(0.,0.,-z,1.);
+    gl_FragDepth=clip.z/clip.w*.5+.5;
+   }`
+  });
+  maskPlane=new T.Mesh(new T.PlaneGeometry(2,2),mat);maskPlane.frustumCulled=false;maskPlane.renderOrder=-10000;scene.add(maskPlane)
+ }
+ const u=maskPlane.material.uniforms;
+ if(u.mask.value?.image.data!==out){
+  u.mask.value?.dispose();u.mask.value=new T.DataTexture(out,w,h,T.RedFormat);u.mask.value.needsUpdate=true
+ }
+ const dx=eye.x-view.x,dz=eye.z-view.z;
+ u.shift.value.set(dyaw/(1.11*view.ratio),-dp/1.11);
+ u.travel.value.set((dx*Math.cos(yaw)+dz*Math.sin(yaw))/(1.11*view.ratio),(view.y-eye.y)/1.11,dx*Math.sin(yaw)-dz*Math.cos(yaw));
+ maskPlane.visible=true
+}
+
 function camera(t){
  if(!v.videoWidth||v.readyState<2)return;
  const elapsed=t-scanTime;
@@ -416,7 +562,7 @@ function camera(t){
  if(scan.width!==n||scan.height!==m){scan.width=n;scan.height=m}
  ctx.drawImage(v,(n-k*v.videoWidth)/2,(m-k*v.videoHeight)/2,k*v.videoWidth,k*v.videoHeight);
  let data=ctx.getImageData(0,0,n,m).data;
- groundFlow(data,n,m,t);detectSeam(data,n,m,t);readout(t,eye,0);
+ groundFlow(data,n,m,t);detectSeam(data,n,m,t);updateVision(t,n,m);
  if(!track){
  advance(t,elapsed,moving(data,n,m,t));
  if(!places.length&&t>=armedUntil)return;
@@ -583,7 +729,7 @@ async function encounter(){
  if(token!==serial)return;
  if(!person.model.missing&&real&&!real.placed)hint('床に円を合わせてタップ');
  if(!anchor||mode===3||real)place(mode===3 ? .5:.39+Math.random()*.22,.79,true);
- else person.facing=Math.atan2(eye.x-anchor.x,eye.z-anchor.z);
+
  layer.style.opacity='0';
  layer.animate?.([{opacity:0},{opacity:1}],{duration:650});
  layer.style.opacity='1';
@@ -679,15 +825,27 @@ function makeShadow(T){
 }
 function prepareActor(p,bone,key){
  const [height,speed,chosen]=castStyle[key]||[1.58,1,'wave bow nod'];
+ p.direction=(Math.random()<.5?-1:1)*(.64+Math.random()*2.18);
+ p.facing=p.direction;p.look=0;p.lookGoal=0;p.turnIn=2+Math.random()*4;p.lookIn=0;
  p.key=key;p.speed=speed;p.fav=chosen.split(' ');p.bones={};p.clock=0;p.duration=0;p.queue=[];p.height=height;
  p.root.scale.multiplyScalar(height/1.65);
  for(const id of ['head','chest','hips',...['left','right'].flatMap(side=>['UpperArm','LowerArm','UpperLeg','LowerLeg','Foot','Hand'].map(x=>side+x))]){
  const b=bone(id);if(b)p.bones[id]=[b,b.rotation.clone()]
  }
- p.action=p.fav[0];p.duration=3.5;p.lift=0
+ p.action=p.fav[Math.floor(Math.random()*p.fav.length)];p.duration=3.5;p.lift=0
 }
 function act(p,dt){
  p.clock+=dt*p.speed;
+ p.turnIn-=dt;p.lookIn-=dt;
+ if(p.turnIn<=0){
+  p.direction+=(Math.random()<.5?-1:1)*(.62+Math.random()*1.85);
+  p.turnIn=3.5+Math.random()*6
+ }
+ if(p.lookIn<=0){p.lookGoal=(Math.random()-.5)*1.38;p.lookIn=1.2+Math.random()*3.1}
+ p.look+=(p.lookGoal-p.look)*(1-Math.exp(-dt*3.4));
+ const delta=p.direction-p.facing;
+ if(!['step','skip','spin','twirl','turn'].includes(p.action))
+ p.facing+=limit(delta*(1-Math.exp(-dt*1.9)),dt*1.25);
  if(p.clock>=p.duration){
  if(!p.queue.length){
  p.queue=repertoire.slice();
@@ -732,7 +890,7 @@ function act(p,dt){
  const joint=p.bones[key];if(!joint)return;
  const [b,rest]=joint;b.rotation.set(rest.x+x,rest.y+y,rest.z+z,rest.order)
  }
- pose('head',pitch,yaw,tilt);pose('chest',bend,torso,0);
+ pose('head',pitch,limit(yaw+p.look,.95),tilt);pose('chest',bend,torso+limit(delta,.8)*.22,0);
  pose('leftUpperArm',...l);pose('rightUpperArm',...r);
  pose('leftLowerArm',le);pose('rightLowerArm',re);
  pose('leftUpperLeg',stride-leg);pose('rightUpperLeg',-stride);
@@ -756,7 +914,7 @@ function angles(){
 // World coordinates are metres. Plane normals point into the free side.
 let startHeight=1.36,walls=[],firstEdge=null,marking=false,wallHint=null,lastReadout=0;
 try{const h=Number(localStorage.getItem('camera-metres'));if(h>=.25&&h<=2.3)startHeight=h}catch{}
-const meters=n=>Number.isFinite(n)?n.toFixed(2)+' m':'―';
+
 function resetSpace(){
  walls=[];wallHint=firstEdge=null;marking=false;$('#mark').textContent='壁を指定';lastReadout=0
 }
@@ -783,15 +941,6 @@ function wallLimit(p){
  const margin=.38-planeDistance(p,w);
  if(margin>0){p.x+=w.nx*margin;p.z+=w.nz*margin}
  }
-}
-function readout(t,viewer,floorY){
- if(mode!==1||t-lastReadout<160||!viewer)return;
- lastReadout=t;
- const height=viewer.y-floorY;
- const nearest=walls.map(w=>({w,d:planeDistance(viewer,w)})).filter(a=>a.d>=0).sort((a,b)=>a.d-b.d)[0];
- const prefix=real?'空間AR':last?'推定':'水平仮定';
- $('#ranges').textContent=prefix+'　床 '+meters(height>0?height:NaN)+'　壁 '+meters(nearest?.d);
- $('#note').textContent=real?'床を選択し、壁にカメラを向けてください。':(last?'床と壁の境目を左右2点タップして補正できます。':'傾きセンサーなし。スマホを垂直に持ってください。');
 }
 function floorHit(x,y){
  if(!eye)return null;
@@ -836,6 +985,15 @@ function detectSeam(data,n,m,t){
  const old=wallHint;
  wallHint={at:t,count:0};
  if(!edge)return;
+ // A tabletop edge is not the room boundary.
+ if(maskResult&&t-maskResult.view.t<1500){
+ const {out,w,h}=maskResult;let covered=0;
+ for(let i=-8;i<=8;i++){
+ const x=Math.floor((.5+i*.04)*w),y=Math.floor((edge[0]+i*.04*edge[1])*h);
+ if(out[y*w+x]||out[(y-5)*w+x]||out[(y+5)*w+x])covered++
+ }
+ if(covered>=4)return
+ }
  const [y,s]=edge,p=floorHit(.2,y-s*.3),q=floorHit(.8,y+s*.3);
  if(!p||!q)return;
  const mid={x:(p.x+q.x)/2,z:(p.z+q.z)/2};
@@ -855,9 +1013,9 @@ function scanXR(state,poses,viewer,ring,t){
  state.candidate={x:p.x,z:p.z,nx,nz,count};
  if(count>=4)addWall(p,nx,nz,viewer,'xr')
  }else state.candidate=null;
- readout(t,viewer,state.placed?anchor.y:floor?.transform.position.y)
+
 }
-$('#ranges').onclick=()=>{$('#settings').hidden=!$('#settings').hidden};
+$('#ranges').onclick=()=>{$('#note').textContent=real?'床と壁を再検出できます。':'床と壁の境目を2点指定して補正できます。';$('#settings').hidden=!$('#settings').hidden};
 $('#height').value=Math.round(startHeight*100);
 $('#height').oninput=e=>{$('#centimeters').textContent=e.target.value+' cm'};
 $('#centimeters').textContent=$('#height').value+' cm';
@@ -882,21 +1040,20 @@ function place(x,y,auto=false){
  if(!person)return;
  const T=library.T;
  if(!shadow)makeShadow(T);
- if(real){if(!anchor)anchor=new T.Vector3();person.facing=real.facing||0;person.root.visible=shadow.visible=real.placed;return}
+ if(real){if(!anchor)anchor=new T.Vector3();person.root.visible=shadow.visible=real.placed;return}
  const [az,pitch]=angles();
  if(!eye)eye=new T.Vector3(0,startHeight,0);
  if(!auto&&mode===1){
  const point=floorHit(x,y);
- if(point){anchor=new T.Vector3(point.x,0,point.z);person.facing=Math.atan2(eye.x-point.x,eye.z-point.z);flow=null;orbit=level=0;zoom=1;return}
+ if(point){anchor=new T.Vector3(point.x,0,point.z);flow=null;orbit=level=0;zoom=1;return}
  hint('床が映るように下を向けてタップしてください');return
  }
  const vf=mode===3 ? .77:1.11;
  const a=az+Math.atan((x-.5)*vf*W/H);
- const down=auto ? .45:-pitch+Math.atan((y-.5)*vf);
- const distance=mode===3?3.6:auto?2.95:Math.max(1.05,Math.min(7,eye.y/Math.tan(Math.max(.19,down))));
+ const distance=mode===3?3.6:2.95;
  anchor=new T.Vector3(eye.x+Math.sin(a)*distance,0,eye.z-Math.cos(a)*distance);
- person.facing=-a;orbit=0;zoom=1;flow=null;
- level=mode===3?-.056:auto?limit(-.19-pitch,.75):Math.atan((y-.5)*vf)-Math.atan(eye.y/distance)-pitch
+ orbit=0;zoom=1;flow=null;
+ level=mode===3?-.056:limit(-.19-pitch,.75)
 }
 // Match small high-contrast patches on the lower image. Back-project each match
 // onto the assumed floor and take the median horizontal translation.
@@ -961,7 +1118,7 @@ function showPerson(t){
  lens.position.set(anchor.x+(x*Math.cos(orbit)+z*Math.sin(orbit))*zoom,mode===3?1.03:eye.y,anchor.z+(z*Math.cos(orbit)-x*Math.sin(orbit))*zoom);
  lens.rotation.set(b+level,-a+orbit,0,'YXZ');
  lens.fov=mode===3?42:58;lens.updateProjectionMatrix();
- act(p,dt);renderer.render(scene,lens)
+ act(p,dt);drawOcclusion(t);renderer.render(scene,lens)
 }
 function draw(t){
  requestAnimationFrame(draw);if(real||t-prev<(mode===1?40:33))return;prev=t;
@@ -1040,7 +1197,7 @@ xrBtn.onclick=async()=>{
  if(real)return;
  let session;
  try{
- session=await navigator.xr.requestSession('immersive-ar',{requiredFeatures:['hit-test','dom-overlay'],domOverlay:{root:$('#play')}});
+ session=await navigator.xr.requestSession('immersive-ar',{requiredFeatures:['hit-test','dom-overlay'],optionalFeatures:['depth-sensing'],depthSensing:{usagePreference:['gpu-optimized'],dataFormatPreference:['float32']},domOverlay:{root:$('#play')}});
  const state=real={session,placed:false,facing:0};
  session.addEventListener('end',()=>{
  if(real!==state)return;
@@ -1066,8 +1223,8 @@ xrBtn.onclick=async()=>{
  session.addEventListener('select',()=>{
  if(!ring.visible||state.placed)return;
  anchor=ring.position.clone();state.placed=true;ring.visible=false;
- const eyePos=renderer.xr.getCamera().position;state.facing=Math.atan2(eyePos.x-anchor.x,eyePos.z-anchor.z);
- if(person)person.facing=state.facing;$('#tip').hidden=true
+ 
+ $('#tip').hidden=true
  });
  renderer.setAnimationLoop((t,frame)=>{
  if(!frame||real!==state)return;
@@ -1086,10 +1243,10 @@ $('#play').addEventListener('beforexrselect',e=>{if(e.target.closest('button,#me
 $('#turn').onclick=()=>{horizontal=!horizontal;dx=dy=0;hint(horizontal?'上になぞって、目線を下げる':'上になぞって近づく');$('#turn').textContent=horizontal?'縦の隙間':'横の隙間'};
 function enter(m){
  resetSpace();$('#meter').hidden=m!==1;$('#settings').hidden=true;$('#manual').hidden=!!real;
- $('#ranges').textContent='床 ―　壁 ―';
+
 
  if(person){person.at=null;person.yaw=person.pitch=0}
- clearPose();$('#center').textContent=real?'置き直す':'正面に戻す';$('#center').hidden=m===2;$('#another').hidden=m!==3;$('#audio').hidden=m===3;document.body.classList.toggle('preview',m===3);mode=m;$('#home').hidden=true;$('#play').hidden=false;reset();target=null;horizontal=false;opacity=0;focused=false;
+ clearPose();$('#center').textContent=real?'置き直す':'正面に戻す';$('#center').hidden=m===2;$('#another').hidden=m!==3;$('#audio').hidden=m===3;document.body.classList.toggle('preview',m===3);mode=m;startVision();$('#home').hidden=true;$('#play').hidden=false;reset();target=null;horizontal=false;opacity=0;focused=false;
  $('#turn').hidden=m!==2;$('#turn').textContent='横の隙間';
  if(m===2)hint('上になぞって近づく・左右でのぞく');
  else if(m===3){encounter();hint('左右になぞって回転・指を広げて接近')}else{encounter();hint('床をタップして配置・指を広げて接近');addEventListener('deviceorientation',orient)}
@@ -1098,7 +1255,7 @@ let attempt=0;
 function stop(){
  if(real){real.session.end().catch(()=>{});return}
  clearPose();
- document.body.classList.remove('preview');++serial;clearTimeout(encounterTimer);disposePerson();summary();
+ endVision();document.body.classList.remove('preview');++serial;clearTimeout(encounterTimer);disposePerson();summary();
  attempt++;horizontal=false;sound=false;$("#audio").textContent="音 OFF";stream?.getTracks().forEach(t=>t.stop());v.srcObject=null;stream=null;mode=0;removeEventListener('deviceorientation',orient);last=null;reset();$('#home').hidden=false;$('#play').hidden=true;$('#start').disabled=false;ac?.suspend()
 }
 $('#start').onclick=async()=>{
