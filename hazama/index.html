@@ -438,7 +438,7 @@ function segmentWorker(){
    for(let i=0;i<N;i++){
     let top=0;
     for(let j=1;j<classes;j++)if(logits.data[j*N+i]>logits.data[top*N+i])top=j;
-    if(furniture.has(top))labels[i]=top
+    if(top===3||top===28)labels[i]=255;else if(furniture.has(top))labels[i]=top
    }
    postMessage({labels,cols,rows,view,rgba,w,h},[labels.buffer,rgba.buffer])
   }catch(e){postMessage({error:String(e)})}
@@ -473,12 +473,17 @@ function buildDepth(frame){
  const {labels,rows,cols,view,rgba,w,h}=frame;
  const field=new Float32Array(labels.length),seen=new Uint8Array(labels.length);
  const tables=[15,33,45,56,64,70,73];
+ const span=view.span||1.11,cr=Math.cos(view.roll||0),sr=Math.sin(view.roll||0);
+ const cp=Math.cos(view.pitch),sp=Math.sin(view.pitch);
+ const down=(u,v)=>span*((v-.5)*cr-(u-.5)*view.ratio*sr);
+ // Use gravity-aligned image heights, then store forward range in the horizontal plane.
+ const row=a=>down((a%cols+.5)/cols,((a/cols|0)+.5)/rows);
  const project=(v,height)=>{
-  const den=(v-.5)*(view.span||1.11)*Math.cos(view.roll||0)*Math.cos(view.pitch)-Math.sin(view.pitch);
-  return den>.045&&view.y>height?(view.y-height)/den:Infinity
+  const den=v*cp-sp;
+  return den>.045&&view.y>height?(view.y-height)*(cp+v*sp)/den:Infinity
  };
  for(let i=0;i<labels.length;i++){
-  if(!labels[i]||seen[i])continue;
+  if(!labels[i]||labels[i]===255||seen[i])continue;
   const group=[i],tag=labels[i];seen[i]=1;
   for(let k=0;k<group.length;k++){
    const a=group[k];
@@ -487,15 +492,18 @@ function buildDepth(frame){
    }
   }
   if(group.length<5)continue;
-  group.sort((a,b)=>a-b);
-  const top=(Math.floor(group[Math.floor(group.length*.025)]/cols)+.5)/rows;
-  const bottom=(Math.floor(group[Math.floor(group.length*.986)]/cols)+1)/rows;
+  group.sort((a,b)=>row(a)-row(b));
+  const top=row(group[Math.floor(group.length*.025)]);
+  const bottom=row(group[Math.floor(group.length*.99)])+.5*span/rows;
   let z=project(bottom,0);
+  const clipped=group.some(a=>a>=cols*(rows-1));
   if(tables.includes(tag)){
-   const zTop=project(top,tag===64 ? .44:.74);
-   if(bottom>.96||bottom-top<.29)z=Math.min(z,zTop)
-  }
-  if(bottom>.97&&top<.94)z=Math.min(z,1.45);
+   const zTop=project(top,tag===64 ? .44:tag===70||tag===73||tag===45 ? .9:.74);
+   if(isFinite(zTop)&&zTop>.2){
+    if(clipped)z=zTop;
+    else if(!isFinite(z)||(bottom-top<.29*span&&zTop<z))z=zTop;
+   }
+  }else if(clipped)z*=.84;
   if(z>.15&&z<10)for(const a of group)field[a]=z
  }
  // Joint bilateral upsampling keeps the cutout on strong colour edges.
@@ -511,53 +519,63 @@ function buildDepth(frame){
     const weight=1/((.24+(i-u)**2+(j-v)**2)*(1+d*d*.00065));
     sum+=weight;const z=field[j*cols+i];if(z){fg+=weight;depth+=weight*z}
    }
-  if(fg>.45*sum)out[y*w+x]=Math.min(255,Math.round(depth/fg*25))
+  if(fg>.49*sum){
+   const forward=cp+down((x+.5)/w,(y+.5)/h)*sp;
+   if(forward>.1)out[y*w+x]=Math.min(255,Math.round(depth/fg*25/forward))
+  }
  }
- return {w,h,out,view}
+ return {w,h,out,view,labels,cols,rows}
+}
+function floorLabel(x,z,t){
+ if(!maskResult?.labels||t-maskResult.view.t>1100)return -1;
+ const {labels,cols,rows,view}=maskResult;
+ const uv=pixelRay([x-view.x,-view.y,z-view.z],[view.yaw,view.pitch,view.roll]);
+ if(!uv)return -1;
+ const i=Math.floor((.5+uv[0]/(view.span*view.ratio))*cols),j=Math.floor((.5+uv[1]/view.span)*rows);
+ return i<0||j<0||i>=cols||j>=rows?-1:labels[j*cols+i]
 }
 function updateVision(t,n,m){
- if(!visionReady||inFlight||!eye||t-lastJob<200||real)return;
+ if(!visionReady||inFlight||t-lastJob<200||real)return;
  const w=n>m?352:256,h=n>m?256:352;
  if(smallView.width!==w||smallView.height!==h){smallView.width=w;smallView.height=h}
  smallCtx.drawImage(scan,0,0,w,h);
  const rgba=smallCtx.getImageData(0,0,w,h).data,[yaw,pitch]=angles();
- const view={t,yaw,pitch,roll:angles()[2],span:cameraSpan(),x:eye.x,y:eye.y,z:eye.z,ratio:n/m};
+ const view={t,yaw,pitch,roll:angles()[2],span:cameraSpan(),x:eye?.x??0,y:eye?.y??startHeight,z:eye?.z??0,ratio:n/m};
  segmenter.postMessage({rgba,w,h,view},[rgba.buffer]);inFlight=true;lastJob=t
 }
 function drawOcclusion(t){
  if(maskPlane)maskPlane.visible=false;
  if(!maskResult||mode!==1||real||!eye)return;
  const {out,w,h,view}=maskResult,[yaw,pitch]=angles();
- const dyaw=Math.atan2(Math.sin(yaw-view.yaw),Math.cos(yaw-view.yaw)),dp=pitch-view.pitch;
- if(Math.abs(view.ratio-W/H)>.04||t-view.t>2300||Math.hypot(dyaw,dp,angles()[2]-(view.roll||0))>.20)return;
+ const da=Math.atan2(Math.sin(yaw-view.yaw),Math.cos(yaw-view.yaw));
+ if(Math.abs(view.ratio-W/H)>.04||t-view.t>2000||Math.hypot(da,pitch-view.pitch,angles()[2]-(view.roll||0))>.38)return;
  const T=library.T;
  if(!maskPlane){
-  const mat=new T.ShaderMaterial({
-   uniforms:{mask:{value:null},shift:{value:new T.Vector2()},travel:{value:new T.Vector3()}},
-   colorWrite:false,depthTest:true,depthWrite:true,
-   vertexShader:'varying vec2 screenUV;void main(){screenUV=vec2(uv.x,1.-uv.y);gl_Position=vec4(position.xy,0.,1.);}',
-   fragmentShader:`uniform mat4 projectionMatrix;varying vec2 screenUV;uniform sampler2D mask;uniform vec2 shift;uniform vec3 travel;
-   void main(){
-    vec2 p=screenUV+shift;
-    float d=texture2D(mask,p).r*10.2;
-    p+=(travel.xy-(screenUV-.5)*travel.z)/max(1.,d);
-    if(any(lessThan(p,vec2(0.)))||any(greaterThan(p,vec2(1.))))discard;
-    float z=texture2D(mask,p).r*10.2-travel.z;
-    if(z<.12||z+travel.z<.01)discard;
-    vec4 clip=projectionMatrix*vec4(0.,0.,-z,1.);
-    gl_FragDepth=clip.z/clip.w*.5+.5;
-   }`
-  });
-  maskPlane=new T.Mesh(new T.PlaneGeometry(2,2),mat);maskPlane.frustumCulled=false;maskPlane.renderOrder=-10000;scene.add(maskPlane)
+  maskPlane=new T.Mesh(new T.BufferGeometry(),new T.MeshBasicMaterial({colorWrite:false,side:T.DoubleSide}));
+  maskPlane.renderOrder=-10000;maskPlane.frustumCulled=false;scene.add(maskPlane)
  }
- const u=maskPlane.material.uniforms;
- if(u.mask.value?.image.data!==out){
-  u.mask.value?.dispose();u.mask.value=new T.DataTexture(out,w,h,T.RedFormat);u.mask.value.needsUpdate=true
+ // Reproject foreground strips in world space using the pose at image capture.
+ if(maskPlane.source!==out){
+  const vertices=[],indices=[],span=view.span||cameraSpan(),pose=[view.yaw,view.pitch,view.roll||0];
+  function corner(x,y,z){
+   const [a,b,c]=rayAt((x/w-.5)*span*view.ratio,(y/h-.5)*span,pose);
+   vertices.push(view.x+a*z,view.y+b*z,view.z+c*z)
+  }
+  for(let y=0;y<h;y++)for(let x=0;x<w;){
+   const start=x,d=out[y*w+x++];
+   if(!d)continue;
+   while(x<w&&Math.abs(out[y*w+x]-d)<=1)x++;
+   const i=vertices.length/3,z=d/25;
+   corner(start-.08,y-.1,z);corner(x+.08,y-.1,z);
+   corner(start-.08,y+1.1,z);corner(x+.08,y+1.1,z);
+   indices.push(i,i+1,i+2,i+2,i+1,i+3)
+  }
+  maskPlane.geometry.dispose();
+  maskPlane.geometry=new T.BufferGeometry();
+  maskPlane.geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+  maskPlane.geometry.setIndex(indices);maskPlane.source=out
  }
- const dx=eye.x-view.x,dz=eye.z-view.z;
- const span=cameraSpan();u.shift.value.set(dyaw/(span*view.ratio),-dp/span);
- u.travel.value.set((dx*Math.cos(yaw)+dz*Math.sin(yaw))/(span*view.ratio),(view.y-eye.y)/span,dx*Math.sin(yaw)-dz*Math.cos(yaw));
- maskPlane.visible=true
+ maskPlane.visible=maskPlane.geometry.index.count>0
 }
 
 function camera(t){
@@ -828,7 +846,56 @@ function makeShadow(T){
  grad.addColorStop(0,'rgba(17,10,25,.74)');grad.addColorStop(.45,'rgba(18,11,24,.33)');grad.addColorStop(1,'rgba(0,0,0,0)');
  ctx.fillStyle=grad;ctx.fillRect(0,0,128,128);
  shadow=new T.Mesh(new T.PlaneGeometry(1.12,.69),new T.MeshBasicMaterial({map:new T.CanvasTexture(cv),transparent:true,depthWrite:false}));
- shadow.rotation.x=-Math.PI/2;scene.add(shadow)
+ shadow.rotation.x=-Math.PI/2;scene.add(shadow);
+ shadow.pads=[-1,1].map(()=>{
+  const pad=new T.Mesh(shadow.geometry,shadow.material.clone());
+  shadow.add(pad);return pad
+ })
+}
+// Keep a small set of actual sole vertices per foot, including heel and toe.
+function findSoles(p){
+ const T=library.T,m=p.model.scene;
+ if(!m.isSkinnedMesh||!p.bones.leftFoot||!p.bones.rightFoot)return [];
+ p.root.updateMatrixWorld(true);
+ const ankles=['leftFoot','rightFoot'].map(id=>p.bones[id][0].getWorldPosition(new T.Vector3()));
+ const bins=[new Map(),new Map()],v=new T.Vector3(),pos=m.geometry.attributes.position;
+ for(let i=0;i<pos.count;i++){
+  v.fromBufferAttribute(pos,i).applyMatrix4(m.matrixWorld);
+  const k=v.distanceToSquared(ankles[0])<v.distanceToSquared(ankles[1])?0:1,a=ankles[k];
+  if(v.y>Math.max(.065,a.y+.015)||v.y<a.y-.21||Math.abs(v.x-a.x)>.105||Math.abs(v.z-a.z)>.25)continue;
+  const key=Math.round(v.x*45)*1000+Math.round(v.z*45);
+  if(!bins[k].has(key)||bins[k].get(key).y>v.y)bins[k].set(key,{i,y:v.y})
+ }
+ return bins.map(bin=>Array.from(bin.values(),e=>e.i))
+}
+function groundActor(p,lift){
+ const m=p.model.scene,T=library.T,v=new T.Vector3();
+ shadow.pads.forEach(o=>o.visible=false);
+ if(!p.soles.length||p.soles.some(a=>!a.length))return;
+ p.root.updateMatrixWorld(true);
+ const contacts=[];
+ const feet=p.soles.map(ids=>{
+  const center=new T.Vector3();contacts.push(center);
+  let y=Infinity;
+  for(const i of ids){
+   m.getVertexPosition(i,v);v.applyMatrix4(m.matrixWorld);if(v.y<y){y=v.y;center.copy(v)}
+  }
+  return y
+ });
+ const bottom=Math.min(...feet);
+ if(!isFinite(bottom))return;
+ p.root.position.y+=anchor.y+lift-bottom;
+ shadow.updateMatrixWorld(true);
+ feet.forEach((y,k)=>{
+  const pad=shadow.pads[k],gap=y-bottom+lift;
+  if(gap>.17)return;
+  const ankle=p.bones[k?"rightFoot":"leftFoot"][0];
+  ankle.getWorldPosition(v);v.x+=.035*Math.sin(p.root.rotation.y);v.z+=.035*Math.cos(p.root.rotation.y);
+  if(p.key==="mizuchi")v.copy(contacts[k]);
+  shadow.worldToLocal(v);pad.position.set(v.x,v.y,.001);
+  pad.rotation.z=-p.root.rotation.y;pad.scale.set(.19,.43,1);
+  pad.material.opacity=.9*Math.exp(-gap*21);pad.visible=true
+ })
 }
 function prepareActor(p,bone,key){
  const [height,speed,chosen]=castStyle[key]||[1.58,1,'wave bow nod'];
@@ -839,6 +906,7 @@ function prepareActor(p,bone,key){
  for(const id of ['head','chest','hips',...['left','right'].flatMap(side=>['UpperArm','LowerArm','UpperLeg','LowerLeg','Foot','Hand'].map(x=>side+x))]){
  const b=bone(id);if(b)p.bones[id]=[b,b.rotation.clone()]
  }
+ p.soles=findSoles(p);
  p.action=p.fav[Math.floor(Math.random()*p.fav.length)];p.duration=3.5;p.lift=0
 }
 function act(p,dt){
@@ -906,11 +974,12 @@ function act(p,dt){
  p.root.position.copy(anchor);p.root.position.x+=dx*cos(p.facing)+dz*sin(p.facing);
  p.root.position.z+=dz*cos(p.facing)-dx*sin(p.facing);
  if(mode===1)wallLimit(p.root.position);
+ if(mode===1&&!['hop','skip'].includes(p.action))lift=0;
  shadow.position.copy(p.root.position);shadow.position.y+=.004;
  shadow.material.opacity=.88-lift*1.3;shadow.scale.setScalar(1+lift);
  p.root.position.y+=lift;
  p.model.expressionManager?.setValue('blink',Math.max(0,1-Math.abs(p.time%4300-2150)/95));
- p.model.update(dt)
+ p.model.update(dt);groundActor(p,lift)
 }
 function angles(){
  if(!last||mode!==1)return [0,0,0];
@@ -1054,6 +1123,23 @@ function place(x,y,auto=false){
  if(point){anchor=new T.Vector3(point.x,0,point.z);flow=null;orbit=level=0;zoom=1;return}
  hint('床が映るように下を向けてタップしてください');return
  }
+ if(mode===1&&last){
+  let point=floorHit(x,.86);
+ if(maskResult?.labels){
+  let best=Infinity;
+  const now=performance.now();
+  for(const u of [x,.5,.4,.6,.32,.68])for(const v of [.86,.81,.91,.76,.71,.66,.61,.56]){
+   const hit=floorHit(u,v);if(!hit||floorLabel(hit.x,hit.z,now)!==255)continue;
+   const d=Math.hypot(hit.x-eye.x,hit.z-eye.z);
+   if(d<1.7||d>6)continue;
+   const score=Math.abs(u-x)*2+Math.abs(v-.86)+.15*Math.abs(d-3);
+   if(score<best){best=score;point=hit}
+  }
+ }
+  if(point&&Math.hypot(point.x-eye.x,point.z-eye.z)>1.7){
+   anchor=new T.Vector3(point.x,0,point.z);flow=null;orbit=level=0;zoom=1;return
+  }
+ }
  const vf=mode===3 ? .77:cameraSpan();
  const a=az+Math.atan((x-.5)*vf*W/H);
  const distance=mode===3?3.6:Math.min(5,Math.max(2.85,eye.y/Math.max(.22,Math.tan(.41*vf-Math.max(-.55,pitch)))));
@@ -1118,6 +1204,8 @@ function groundFlow(data,n,m,t){
  if(direction[1]>-.185||match[1]>-.185)continue;
  const k=-eye.y/direction[1],j=-eye.y/match[1];
  const ax=direction[0]*k,az=direction[2]*k,xx=match[0]*j,zz=match[2]*j;
+ const label=floorLabel(eye.x+xx,eye.z+zz,t);
+ if(label>0&&label!==255)continue;
  ground.push([ax-xx,az-zz,xx,zz])
  }
  const travel=Math.min(.56,(t-old.t)*.0028+.04);
