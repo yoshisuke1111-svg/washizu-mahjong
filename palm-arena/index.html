@@ -1,8 +1,19 @@
 <!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>掌域 ｜ 雲上庭園</title>
 <style>
 *{box-sizing:border-box;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}body{margin:0;overflow:hidden;font:15px system-ui;color:white;background:#172740;touch-action:none}canvas,main,section{position:fixed;inset:0;width:100%;height:100%}button,input,select,a{border:1px solid #fff5;color:inherit;background:#0f2038ce;padding:12px 14px;border-radius:12px;font:inherit;cursor:pointer}button:active{transform:scale(.95)}main{display:grid;align-content:center;justify-items:center;background:linear-gradient(#13203c55,#0e1835ce);overflow:auto;padding:14px}article{width:min(360px,94vw);display:grid;gap:11px;text-align:center}h1{font:500 clamp(40px,8vh,78px) serif;letter-spacing:.28em;text-indent:.28em;margin:0}h2{font:500 17px serif;letter-spacing:.4em;margin:0 0 18px}#create{background:#fff4da;color:#192132;font-weight:700}input{width:100%;min-width:0;text-transform:uppercase;user-select:text;font-size:16px}input::placeholder{color:#b5c4da}a{background:none;border:0;text-decoration:underline}aside{display:flex;gap:8px}#join{white-space:nowrap}small{font-size:13px;line-height:1.75}section{pointer-events:none;text-shadow:0 1px 4px #000}section>*{position:absolute}section button,section select,#stick{pointer-events:auto}header,footer{display:flex;align-items:center;gap:6px;left:12px;right:12px}header{top:max(env(safe-area-inset-top),12px)}footer{bottom:max(env(safe-area-inset-bottom),14px);justify-content:flex-end}#exit{margin-left:auto}#hp{left:15px;top:calc(68px + env(safe-area-inset-top));font-weight:700;background:#132340b8;padding:8px 12px;border-radius:8px}#msg{top:23%;width:100%;text-align:center;font-weight:bold}#stick{bottom:calc(72px + env(safe-area-inset-bottom));left:22px;border-radius:50%;width:110px;height:110px;border:2px solid #fffa;background:#11243b55;display:grid;place-items:center}i{width:47px;height:47px;background:#fffd;border-radius:50%}#cast{right:22px;bottom:calc(82px + env(safe-area-inset-bottom));width:86px;height:86px;border-radius:50%;background:#14384bad;border:2px solid #e6ffff;font-weight:700}#tip{bottom:calc(183px + env(safe-area-inset-bottom));right:15px;max-width:53%;font-size:13px;text-align:right}#reticle{left:50%;top:50%;transform:translate(-50%,-50%);font-size:24px}#error{color:#ffe0aa}video{position:fixed;width:2px;height:2px;opacity:.01;pointer-events:none}[hidden]{display:none!important}@media(max-height:520px){article{gap:6px}h1{font-size:32px}h2{margin:0}main{align-content:start;touch-action:pan-y}button,input{padding:9px}#msg{top:12%}}
+main{background:linear-gradient(#07162934,#0c19337d 45%,#08162af7);padding-top:92px}
+article{width:min(332px,90vw);gap:10px}
+h1{font-size:clamp(42px,7vh,66px);text-shadow:0 3px 18px #0a1832}
+h2{color:#c5fffa;font-size:14px;margin-bottom:12px}
+button,input,select{border-radius:6px;border-color:#8ab7d859;background:#091f39cf}
+#create{background:linear-gradient(110deg,#bbfff0,#7bdde8);letter-spacing:.15em}
+small{font-size:12px;color:#d4e4f5}a{font-size:13px;color:#a4ede9;padding:5px}
+#hp{font:600 14px monospace;border-left:3px solid #93ffee;border-radius:0}
+#cast{box-shadow:0 0 0 5px #91ffee26,inset 0 0 24px #8affea70}#cast:active{background:#49c8beaa}
+#reticle{font:18px monospace;color:white}
+@media(max-height:650px){main{align-content:start;padding-top:12px;touch-action:pan-y}article{gap:5px}h1{font-size:32px}h2{margin:0}#msg{top:32%}#tip{bottom:165px}}
 </style>
-<video muted playsinline autoplay></video><canvas></canvas><main><article><h1>掌域</h1><h2>雲上庭園</h2><button id="create">対戦部屋を作る</button><aside><input aria-label="部屋コード" maxlength="8" placeholder="8桁の部屋コード" id="code" autocomplete="off"><button id="join">参加する</button></aside><button id="solo">ひとりで練習</button><small>左スティックで移動、右側をドラッグして照準。<br>長押しで構え、離すと発射。手認識も選べます。</small><a href="https://hazama-ar.onrender.com/hand-ar/">掌域 AR を開く</a><div id="error"></div></article></main>
+<video muted playsinline autoplay></video><canvas></canvas><main><article><h1>掌域</h1><h2>雲上庭園</h2><button id="create">対戦部屋を作る</button><aside><input aria-label="部屋コード" maxlength="8" placeholder="8桁の部屋コード" id="code" autocomplete="off"><button id="join">参加する</button></aside><button id="solo">ひとりで練習</button><small>左スティックで移動、右側をドラッグして照準。<br>構えたまま指を滑らせ、離して発射。<br>手認識では、手を開いて構え、握って発射。</small><a href="https://hazama-ar.onrender.com/hand-ar/">掌域 AR を開く</a><div id="error"></div></article></main>
 <section hidden><header><button id="room"></button><select id="skill" aria-label="技"><option>直進弾</option><option>地点追尾</option><option>視点誘導</option><option>炸裂弾</option><option>シールド</option></select><button id="exit">退出</button></header><div id="hp"></div><div id="msg"></div><div id="reticle">＋</div><div id="stick"><i></i></div><button id="cast">構える</button><div id="tip"></div><footer><button id="gyro">ジャイロ</button><button id="sensor">手認識 OFF</button></footer></section>
 <script>
 const $=id=>document.getElementById(id),can=document.querySelector('canvas'),c=can.getContext('2d'),home=document.querySelector('main'),ui=document.querySelector('section'),video=document.querySelector('video'),{sin,cos,PI,hypot}=Math,cl=(x,a,b)=>Math.max(a,Math.min(b,x)),add=(a,b,t=1)=>a.map((x,i)=>x+t*b[i]),sub=(a,b)=>add(a,b,-1),dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0),unit=a=>a.map(x=>x/(hypot(...a)||1))
@@ -21,25 +32,77 @@ function glow(p,r,col){let v=view(p);if(v[2]<.06)return;let [x,y]=screen(v),s=F*
 function flush(){queue.sort((p,q)=>q[0]-p[0]);for(let e of queue)e[1]();queue=[]}
 const white=['#ddd9cc','#fffef7','#fbf8eb'],stone=['#596783','#c5cadd','#8594ae'],navy=['#233952','#52647b','#344968'],gold=['#d8884e','#fff0bb','#f5b677']
 function field(t){
- let y=cl(H*.5+F*Math.tan(b),-H,2*H),g=c.createLinearGradient(0,y-H*.9,0,y+H*.8);['#273962','#7a9dc1','#ffddbd','#ae9eac','#444e6a'].forEach((v,i)=>g.addColorStop(i/4,v));c.fillStyle=g;c.fillRect(0,0,W,H)
- for(let i=0;i<84;i++){let angle=i*2*PI/84;let pos=view([sin(angle)*65,0,-cos(angle)*65]);if(pos[2]<2)continue;let [x,h]=screen(pos),w=F*5.5/pos[2],height=w*(1+1.7*Math.abs(sin(i*19)));c.fillStyle=i%2?'#69779477':'#9092a680';c.fillRect(x-w*.5,h-height,w,height+H)}
+ let y=cl(H*.5+F*Math.tan(b),-H,2*H),g=c.createLinearGradient(0,y-H*.9,0,y+H*.8);['#071634','#37588b','#ffbb9a','#ae9eac','#444e6a'].forEach((v,i)=>g.addColorStop(i/4,v));c.fillStyle=g;c.fillRect(0,0,W,H)
+ for(let i=0;i<84;i++){let angle=i*2*PI/84;let pos=view([sin(angle)*65,0,-cos(angle)*65]);if(pos[2]<2)continue;let [x,h]=screen(pos),w=F*5.5/pos[2],height=w*(1+1.7*Math.abs(sin(i*19)));c.fillStyle=i%2?'#69779477':'#9092a680';c.fillRect(x-w*.5,h-height,w,height+H)
+ c.fillStyle='#ffefd373';for(let j=1;j<12;j++)if(sin(i*19+j*23)>.05)c.fillRect(x-w*.37,h-height+j*w*.093,w*.42,1.4)}
  let sun=view([31,12,-55]);if(sun[2]>1){let [x,z]=screen(sun);c.fillStyle='#fff7dc';c.shadowColor='#ffbf90';c.shadowBlur=45;c.beginPath();c.arc(x,z,F*.045,0,7);c.fill();c.shadowBlur=0}
- for(let i=-16;i<16;i+=4)for(let j=-20;j<20;j+=4)poly([[i,0,j],[i+4,0,j],[i+4,0,j+4],[i,0,j+4]].map(view),((i+j)/4)%2?'#40516b':'#425570','#8091a955')
+ for(let i=-16;i<16;i+=4)for(let j=-20;j<20;j+=4)poly([[i,0,j],[i+4,0,j],[i+4,0,j+4],[i,0,j+4]].map(view),((i+j)/4)%2?'#203553':'#233957','#8091a955')
+ flush()
+ for(let r of [3,3.1,7])for(let j=0;j<56;j++){let p=j*PI/28,q=p+PI/29;rod([r*cos(p),.01,r*sin(p)],[r*cos(q),.01,r*sin(q)],.026,'#6ccddaa0')}
  flush()
  for(let i=-16;i<=16;i+=4)for(let j=-20;j<20;j+=4)if((i===0||Math.abs(i)===12)&&j%8===0)box([i,.006,j],[.06,.01,2],gold)
  for(const [x,y,z,w,h,d] of (walls.length?walls.slice(1):[[-5,1.35,7,4,2.7,2],[5,1.35,7,4,2.7,2],[-3,1,0,2,2,4],[3,1,0,2,2,4]])){
  if(h===6){for(let k=-18;k<20;k+=4){let wallX=w<1;if(!wallX&&Math.abs(k)>16)continue;box([wallX?x:k,3,wallX?k:z],wallX?[w,h,4]:[4,h,d],navy);box([wallX?x:k,5.8,wallX?k:z],wallX?[.56,.09,4]:[4,.09,.56],gold)}continue}
- box([x,y,z],[w,h,d],stone);box([x,h-.18,z],[w+.015,.14,d+.015],navy);box([x,.15,z],[w+.02,.3,d+.02],navy);box([x,h-.36,z],[w+.03,.045,d+.03],gold)
+ box([x,y,z],[w,h,d],stone);
+ for(let sign of [-1,1])for(let end of [-1,1]){
+ let X=x+sign*(w/2-.17),Z=z+end*(d/2+.015)
+ rod([X,.35,Z],[X,h-.43,Z],.057,'#334a66');rod([X,h*.51,Z],[X,h-.45,Z],.025,'#acfff4')}
+ box([x,h-.18,z],[w+.015,.14,d+.015],navy);box([x,.15,z],[w+.02,.3,d+.02],navy);box([x,h-.36,z],[w+.03,.045,d+.03],gold)
  }
 }
+let pauseUntil=0,clock=0,trail=[],kick=0,aim=[0,0],flash=0,damage=0
+function crystal(x,y,r,t,bloom=true){
+ if(x<-2*r||y<-2*r||x>W+2*r||y>H+2*r)return
+ c.save();c.translate(x,y)
+ if(bloom){let g=c.createRadialGradient(0,0,0,0,0,r*2.3);g.addColorStop(0,'#ffffff');g.addColorStop(.37,'#acfffa94');g.addColorStop(1,'#58cbff00');c.fillStyle=g;c.fillRect(-r*2.3,-r*2.3,4.6*r,4.6*r)}
+ c.rotate(.09*sin(t));let l=.82+.13*sin(t),h=.42+.08*cos(t)
+ let apex=[0,0],left=[-l*r,-h*r],right=[(1.62-l)*r,-h*r],base=[0,r*.93]
+ function face(a,b,d,e,col){c.beginPath();for(let p of [a,b,d,e])c.lineTo(...p);c.closePath();c.fillStyle=col;c.fill();if(r>4){c.lineWidth=Math.min(r*.075,2);c.strokeStyle='#fff';c.stroke()}}
+ face(apex,left,[(1.62-2*l)*r,-2*h*r],right,'#fff')
+ face(apex,base,[left[0],base[1]+left[1]],left,'#ddffff')
+ face(apex,right,[right[0],base[1]+right[1]],base,'#91d7ef')
+ c.restore()
+}
+function volley(center,n,ax,age,own){
+ let side=2**n,scale=.11*n,phase=clock*.0016,progress=n?1-(1-cl((age-2*n)/.36,0,1))**3:1
+ let origin=view(center);if(origin[2]<.05)return
+ let radius=.049/Math.cbrt(side*side)
+ for(let i=0;i<side*side;i++){
+ let u=((i%side+.5)/side-.5)*scale,v=((Math.floor(i/side)+.5)/side-.5)*scale
+ let q=view(from(center,ax,[u*(.57+.43*progress),v*(.57+.43*progress),.24*u*sin(phase)+.015*sin(phase+i)*progress]))
+ if(q[2]<.06)continue
+ let [x,y]=screen(q),r=F*radius/q[2]
+ queue.push([q[2],()=>crystal(x,y,r,phase+i*.1,side<=8)])
+ }
+}
+function impact(e,t){
+ let f=(t-e.t)/550,col=e.k===3?'#ff773c':e.k===4?'#42ffd1':'#b7f6ff',radius=e.k===3?3.4:.63
+ glow(e.p,radius*(1-f),col)
+ let v=view(e.p);if(v[2]<.08)return
+ let [x,y]=screen(v),s=Math.min(2*W,F*radius/v[2])
+ queue.push([v[2]-.01,()=>{c.save();c.globalAlpha=(1-f)**2;c.strokeStyle=col;c.lineWidth=2+s*.025*(1-f);c.beginPath();c.arc(x,y,s*Math.sqrt(f),0,7);c.stroke()
+ for(let i=0;i<(e.k===3?28:9);i++){let angle=i*2.4,d=s*(.5+.5*sin(77*i))*(1-(1-f)**3),X=d*cos(angle),Y=d*sin(angle);c.strokeStyle=i%2?col:'#fff';c.lineWidth=1+s*.018;c.beginPath();c.moveTo(x+.64*X,y+.64*Y);c.lineTo(x+X,y+Y);c.stroke()}c.restore()}])
+}
 function glove(p,ax,coords,own){
- let pts=[[0,-.07,0]];for(let j=0;j<5;j++)for(let k=0;k<4;k++)pts.push([j===0?-.046-.013*k:(j-2.5)*.026,j===0?-.035+k*.022:.015+k*[0,.029,.033,.03,.024][j],.01*k])
+ let pts=[[.125,-.19,.39]],open=own?charge:true
+ for(let j=0;j<5;j++)for(let k=0;k<4;k++){
+ let t=k*[0,.031,.035,.032,.027][j]
+ pts.push(j===0?[.072-.014*k,-.16+.018*k,.41+.007*k]:[.092+(j-2.5)*(.025+.003*k)-t*.48,-.129+t*(open?.58:.36)+(j-2)*.007,.457+t*.76-k*k*(open?.001:.004)])}
  if(coords?.length===63)pts=pts.map((_,i)=>coords.slice(i*3,i*3+3))
- let o=from(p,ax,[.14,-.12,.41]);if(coords?.length)o=from(p,ax,[coords[0],coords[1],coords[2]])
- let joints=pts.map(q=>from(p,ax,coords?.length?q:add([.14,-.12,.41],q)))
- rod(from(p,ax,[.24,-.42,.18]),joints[0],.066,'#172639');rod(joints[0],joints[9],.085,'#526680')
- for(let i=1;i<=20;i++){let j=i%4===1?0:i-1;rod(joints[j],joints[i],i%4===1?.024:.018,'#a0b2bf');rod(joints[i],joints[i],.02,i%4===0?'#ffedb6':'#344862')}
- poly([0,1,5,9,13,17].map(i=>view(joints[i])),'#425f78','#cfebff')
+ let fit=own?Math.min(1,.33*W/F/.25):1,off=own?Math.max(0,1-(clock-kick)/230)*.027:0
+ let joints=pts.map(q=>from(p,ax,[q[0]*fit,q[1]+off,q[2]-off]))
+ let elbow=from(p,ax,[.26*fit,-.43,.24])
+ rod(elbow,joints[0],.089,'#101c32');rod(elbow,joints[0],.064,'#253951')
+ let palm=[0,1,5,9,13,17].map(i=>view(joints[i]))
+ poly(palm,'#243b50','#92c8db')
+ for(let i=1;i<=20;i++){
+ let j=i%4===1?0:i-1,r=i%4===1?.03:i%4===0?.016:.021
+ rod(joints[j],joints[i],r+.003,'#0d2137')
+ rod(add(joints[j],sub(joints[i],joints[j]),.15),joints[i],r*.82,i%4===1?'#45617d':'#c2d7e1')
+ if(i%4===0)rod(joints[i],joints[i],.012,open?'#9ffff6':'#f2ffff')
+ }
+ let band=add(joints[0],sub(elbow,joints[0]),.12)
+ rod(band,band,.083,'#162739');rod(band,band,.056,'#52718c');rod(band,band,.036,'#122338');glow(add(band,ax[2],-.006),.022,'#68fff1')
  return joints
 }
 function character(p,own){
@@ -48,30 +111,44 @@ function character(p,own){
  let joints=glove(pos,ax,own?hand:p.hand,own),k=own?$('skill').selectedIndex:p.kind
  if(!(own?charge:p.charge))return
  let center=from(pos,ax,[0,0,.83])
- if(k===4){let r=own?.47:1.2;poly(Array.from({length:6},(_,j)=>view(from(center,ax,[r*cos(j*PI/3),r*sin(j*PI/3),0]))),'#60fbb52b','#87ffd6',10);return}
- let n=Math.min(5,Math.floor(p.charge/2)),side=2**n
- center=add(joints[9],ax[1],.105);center=add(center,ax[2],.09)
- for(let i=0;i<side*side;i++){let r=.078/Math.cbrt(side*side),u=((i%side)-(side-1)/2)*.12*n/side,v=(Math.floor(i/side)-(side-1)/2)*.12*n/side,q=from(center,ax,[u,v,0]);if(side>8)glow(q,r,'#fff7d7');else box(q,[r,r,r],white,true)}
+ if(k===4){
+ for(let r of (own?[.36,.35,.315]:[1.2,1.16,1.05])){
+ poly(Array.from({length:6},(_,j)=>view(from(center,ax,[r*cos(j*PI/3),r*sin(j*PI/3),0]))),'#60fbb510','#87ffd6',7)}
+ for(let i=-3;i<=3;i++)for(let j=-3;j<=3;j++){let R=own?.052:.17,x=1.5*i*R,y=(j+.5*(i%2))*1.732*R;if(hypot(x,y)<5*R)poly(Array.from({length:6},(_,k)=>view(from(center,ax,[x+R*cos(k*PI/3),y+R*sin(k*PI/3),0]))),'#66efbd08','#aaffdd66')}
+ return}
+ let n=Math.min(5,Math.floor(p.charge/2))
+ let palm=joints[9],depth=dot(sub(palm,pos),ax[2])+.125
+ let x=dot(sub(palm,pos),ax[0]),y=dot(sub(palm,pos),ax[1])+.165+.006*sin(clock*.003)
+ if(own){let limit=Math.max(0,.46*depth*W/F-Math.max(.055,n*.055));x=cl(x,-limit,limit);y=cl(y,-.28*depth*H/F,.28*depth*H/F)}
+ center=from(pos,ax,[x,y,depth]);volley(center,n,ax,p.charge,own)
 }
-function render(t){requestAnimationFrame(render);if(!state)a=.3+.34*sin(t*.00018);[right,up,forward]=axes(a,b);field(t)
+function render(t){clock=t;requestAnimationFrame(render);if(!state)a=.3+.34*sin(t*.00018);[right,up,forward]=axes(a,b);field(t)
  if(state){let me=state.ps[id],other=state.ps[1-id];if(state.ready)character(other,false)
  for(let [q,k] of state.balls)glow(q,.19,k===3?'#ff9b44':'#fffada')
- effects=effects.filter(e=>t-e.t<550);for(let e of effects){let f=(t-e.t)/550;glow(e.p,(e.k===3?2.9:.55)*(1-f),e.k===3?'#ff692e':e.k===4?'#77ffcc':'#fff5c5')}
- flush();character(me,true)}flush()}
+ effects=effects.filter(e=>t-e.t<550);for(let e of effects.slice(-16))impact(e,t);
+ flush();character(me,true)}flush()
+ if(!state){if(H>650)crystal(W/2,H/2-230+5*sin(t*.002),Math.min(38,H*.052),t*.001);return}
+ let x=W/2+F*Math.tan(aim[0]),y=H/2-F*Math.tan(aim[1])
+ if(aim[0]||aim[1]){c.strokeStyle='#9effee';c.lineWidth=2;c.beginPath();c.arc(x,y,9,0,7);c.stroke()}
+ if(t-flash<200){c.strokeStyle='#ffce8a';c.lineWidth=3;for(let j=0;j<4;j++){let a=PI/4+j*PI/2;c.beginPath();c.moveTo(x+10*cos(a),y+10*sin(a));c.lineTo(x+18*cos(a),y+18*sin(a));c.stroke()}}
+ if(t-damage<240){c.strokeStyle='#ff715e88';c.lineWidth=18;c.strokeRect(0,0,W,H)}
+}
 requestAnimationFrame(render)
 
 function tell(t){$('tip').textContent=t;toast=performance.now()+2600}
-function send(fire=false){if(!state||ws?.readyState!==1)return;ws.send(JSON.stringify({a,b,u:move[0]+(+!!key.d)-(+!!key.a),v:move[1]+(+!!key.w)-(+!!key.s),k:$('skill').selectedIndex,c:charge,fire,h:hand}))}
+function send(fire=false){if(!state||ws?.readyState!==1)return;if(fire)pauseUntil=performance.now()+80;else if(performance.now()<pauseUntil)return;ws.send(JSON.stringify({a:a+(fire?aim[0]:0),b:b+(fire?aim[1]:0),u:move[0]+(+!!key.d)-(+!!key.a),v:move[1]+(+!!key.w)-(+!!key.s),k:$('skill').selectedIndex,c:charge,fire,h:hand}))}
 setInterval(()=>send(),50)
-function hold(on){if(on===charge)return;charge=on;$('cast').textContent=on?($('skill').selectedIndex===4?'解除':'発射'):'構える';send(!on&&$('skill').selectedIndex!==4)}
+function hold(on){if(on===charge)return;charge=on;if(!on)kick=performance.now();$('cast').textContent=on?($('skill').selectedIndex===4?'解除':'発射'):'構える';send(!on&&$('skill').selectedIndex!==4);if(!on){aim=[0,0];trail=[]}}
 function connect(room){
  if(ws)return;$('error').textContent='接続中…';let s=ws=new WebSocket((location.protocol==='https:'?'wss':'ws')+'://'+location.host+'/ws?code='+encodeURIComponent(room))
  s.onmessage=e=>{let m=JSON.parse(e.data);if(m.error){$('error').textContent=m.error;return}
  if(m.walls){({id,walls,code,solo}=m);a=id?PI:0;b=0;eye=[0,1.52,id?-13:13];$('room').textContent=solo?'練習':code;home.hidden=true;ui.hidden=false;$('error').textContent='';return}
+ if(state&&m.ps[id].hp<state.ps[id].hp)damage=performance.now()
+ if(state&&m.ps[1-id].hp<state.ps[1-id].hp)flash=performance.now()
  state=m;let p=m.ps[id],q=m.ps[1-id];eye=p.p
  $('hp').textContent='HP '+Math.ceil(p.hp)+'　'+p.score+' : '+q.score+'　相手 '+Math.ceil(q.hp)
  $('msg').textContent=!m.ready?'相手の参加待ち　'+code:!p.hp?'敗北':!q.hp?'勝利':''
- if(performance.now()>toast)$('tip').textContent=charge?($('skill').selectedIndex===4?'防御中':4**Math.floor(p.charge/2)+' 個'):detect?(hand.length?'握って発射':'手を映してください'):'長押しして離す'
+ if(performance.now()>toast)$('tip').textContent=charge?($('skill').selectedIndex===4?'防御中':4**Math.floor(p.charge/2)+' 個　握るか離して発射'):detect?(hand.length?'振って握ると発射':'手を映してください'):'長押しして離す'
  for(const [p,k] of m.events)effects.push({p,k,t:performance.now()})
  }
  s.onclose=()=>{if(s!==ws)return;ws=null;if(!$('error').textContent||$('error').textContent==='接続中…')$('error').textContent='接続が切れました。もう一度お試しください';leave()}
@@ -85,15 +162,22 @@ onkeyup=e=>{key[e.key.toLowerCase()]=false;if(e.code==='Space')hold(false)}
 function drag(el,down,slide,end){let pointer=null;el.onpointerdown=e=>{if(pointer!==null)return;pointer=e.pointerId;el.setPointerCapture(pointer);down(e)};el.onpointermove=e=>{if(e.pointerId===pointer)slide(e)};el.onpointerup=el.onpointercancel=el.onlostpointercapture=e=>{if(pointer===e.pointerId){pointer=null;end(e)}}}
 let pad=$('stick');function walk(e){let r=pad.getBoundingClientRect(),x=e.clientX-r.left-55,y=e.clientY-r.top-55,n=Math.max(34,hypot(x,y));move=[x/n,-y/n];pad.firstChild.style.transform='translate('+34*x/n+'px,'+34*y/n+'px)'}
 drag(pad,walk,walk,()=>{move=[0,0];pad.firstChild.style.transform=''})
-drag(can,e=>touch=e,e=>{if(!state||!touch)return;a-=(e.clientX-touch.clientX)*.005;b=cl(b+(e.clientY-touch.clientY)*.005,-1.35,1.35);touch=e},()=>touch=null)
-drag($('cast'),()=>hold(true),()=>{},()=>hold(false))
+function steer(e){if(!state||!touch)return;a+=(e.clientX-touch.clientX)*1.12/F;b=cl(b-(e.clientY-touch.clientY)*1.12/F,-1.35,1.35);touch=e}
+drag(can,e=>touch=e,steer,()=>touch=null)
+drag($('cast'),e=>{touch=e;hold(true)},steer,()=>{touch=null;hold(false)})
 $('gyro').onclick=async()=>{try{if(!window.DeviceOrientationEvent)throw 1;if(!motion&&DeviceOrientationEvent.requestPermission&&await DeviceOrientationEvent.requestPermission()!=='granted')throw 1;motion=!motion;base=null;$('gyro').textContent=motion?'視点 ON':'ジャイロ';if(motion)setTimeout(()=>{if(motion&&!base)tell('センサー未検出。スワイプ可能')},2400)}catch{tell('傾きセンサーが使えません')}}
 addEventListener('deviceorientation',e=>{if(!motion||e.alpha==null||e.beta==null||e.gamma==null)return;let A=e.alpha*PI/180,B=e.beta*PI/180,G=e.gamma*PI/180,x=-cos(A)*sin(G)-sin(A)*sin(B)*cos(G),y=-sin(A)*sin(G)+cos(A)*sin(B)*cos(G),z=-cos(B)*cos(G),yaw=Math.atan2(x,y),pitch=Math.asin(cl(z,-1,1));if(base){let da=yaw-base[0];a+=Math.atan2(sin(da),cos(da));b=cl(b+pitch-base[1],-1.35,1.35)}base=[yaw,pitch]})
-function stopCam(){detect=false;stream?.getTracks().forEach(t=>t.stop());video.srcObject=null;hand=[];grip=0;charge=false;$('sensor').textContent='手認識 OFF';$('cast').textContent='構える'}
+function stopCam(){detect=false;stream?.getTracks().forEach(t=>t.stop());video.srcObject=null;hand=[];trail=[];aim=[0,0];grip=0;charge=false;$('sensor').textContent='手認識 OFF';$('cast').textContent='構える'}
 let lastHand=0,serial=0
-function read(r){if(!detect)return;let L=r.multiHandLandmarks?.[0];if(!L){grip=0;if(performance.now()-lastHand>350){hand=[];charge=false;$('cast').textContent='構える'}return}
- lastHand=performance.now();let ratio=video.videoWidth/video.videoHeight,Q=L.map(p=>[p.x*ratio,-p.y,p.z*ratio]),len=(i,j)=>hypot(...sub(Q[i],Q[j])),s=.084/Math.max(.03,len(5,17)),wrist=[cl((L[0].x-.5)*.46,-.19,.19),cl((.5-L[0].y)*.45,-.22,.09),cl(s*.75,.32,.59)]
- hand=Q.flatMap(p=>add(wrist,sub(p,Q[0]),s).map(x=>+x.toFixed(3)))
+function read(r){if(!detect)return;let L=r.multiHandLandmarks?.[0];if(!L){grip=0;if(performance.now()-lastHand>350){hand=[];trail=[];aim=[0,0];charge=false;$('cast').textContent='構える'}return}
+ lastHand=performance.now();let ratio=video.videoWidth/video.videoHeight,Q=L.map(p=>[p.x*ratio,-p.y,p.z*ratio]),len=(i,j)=>hypot(...sub(Q[i],Q[j])),s=.084/Math.max(.075,len(5,17),.86*len(0,9)),wrist=[cl((L[0].x-.5)*.46,-.19,.19),cl((.5-L[0].y)*.45,-.22,.09),cl(s*.75,.32,.59)]
+ let next=Q.flatMap(p=>add(wrist,sub(p,Q[0]),s).map(x=>+x.toFixed(3)))
+ hand=hand.length?hand.map((x,i)=>.38*x+.62*next[i]):next
+ let palm=[0,5,9,13,17].reduce((v,i)=>add(v,Q[i],.2),[0,0,0])
+ trail=trail.filter(p=>lastHand-p.t<235);trail.push({palm,t:lastHand,z:s})
+ if(charge&&trail.length>=2&&grip<1){
+ let first=trail[0],d=sub(palm,first.palm),r=hypot(d[0],d[1]),gain=cl((r-.052)*1.7,0,.4)/(r||1)*cl(s/first.z,.7,1.25)
+ aim=[cl(d[0]*gain,-.4*W/F,.4*W/F),cl(d[1]*gain,-.34*H/F,.34*H/F)]}
  let bent=0;for(let i of [5,9,13,17])if(len(i+3,0)<len(i+1,0)*1.07&&len(i+3,i)<.83*(len(i,i+1)+len(i+1,i+2)+len(i+2,i+3)))bent++
  grip=bent>=3?Math.max(1,grip+1):bent<=1?Math.min(-1,grip-1):0
  if(grip===-3)hold(true);if(grip===2)hold(false)
