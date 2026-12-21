@@ -59,11 +59,11 @@ nav{gap:5px}nav button{padding:0 12px}
 <g fill="#ffe4d1"><circle cx="79" cy="290" r="1.6"/><circle cx="350" cy="95" r="1.2"/><circle cx="133" cy="61" r="1.5"/><circle cx="324" cy="304" r="2"/><circle cx="393" cy="266" r="1.4"/><circle cx="47" cy="410" r="2"/><circle cx="260" cy="525" r="2"/></g>
 </svg>
 <header><h1>幻想日和</h1><small>GENSŌ BIYORI</small></header>
-<footer><select hidden id="variants" aria-label="モデル選択" style="pointer-events:auto;max-width:98%;font-size:16px;padding:6px;border-radius:8px"></select><p id="msg">いつもの景色に、ふしぎな出会い。</p>
+<footer><p id="msg">いつもの景色に、ふしぎな出会い。</p>
 <button id="start"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 7H7L9 4H15L17 7H22V20H2Z"/><circle cx="12" cy="13" r="4"/></svg>カメラを開く</button>
-<button id="choose">VRM・ZIPを選ぶ</button><button id="demo">隙間をのぞく</button></footer></main>
+<button id="choose">モデルを追加</button><button hidden id="forget" style="padding:0 8px;font-size:12px">登録解除</button><button id="demo">隙間をのぞく</button></footer></main>
 <main id="play" hidden><p id="tip" role="status"></p><button id="exit" aria-label="終了">×</button>
-<button id="pick" hidden>モデル</button><nav><button id="next" hidden>次の子</button><button id="turn" hidden>横の隙間</button><button id="audio">音 OFF</button></nav></main>
+<nav><button id="turn" hidden>横の隙間</button><button id="audio">音 OFF</button></nav></main>
 <script>
 'use strict';
 const $=s=>document.querySelector(s), c=$('canvas'),g=c.getContext('2d'), v=$('video'),room=document.createElement('canvas'),r=room.getContext('2d'),bg=document.createElement('canvas'),b=bg.getContext('2d');
@@ -419,13 +419,13 @@ function demo(t){
  g.restore();return [[left,right,0],[left,right,length]]
 }
 const input=$('#models'),layer=$('#actors');
-let person=null,library,renderer,scene,lens,serial=0,files=[],index=0;
+let person=null,library,renderer,scene,lens,serial=0;
 function disposePerson(){
  if(person){scene.remove(person.root);library.V.VRMUtils.deepDispose(person.root);person=null}
- layer.hidden=true;$('#next').hidden=true
+ layer.hidden=true
 }
 function picker(){input.value='';input.click()}
-$('#choose').onclick=$('#pick').onclick=picker;
+$('#choose').onclick=picker;
 let zipReady;
 function zipLib(){
  if(!zipReady)zipReady=new Promise((resolve,reject)=>{
@@ -491,29 +491,100 @@ async function mmd(file,T){
  expressionManager:{setValue:(_,v)=>{if(blink!=null)mesh.morphTargetInfluences[blink]=v}},update:()=>mesh.updateMatrixWorld(true)}
  }finally{for(const url of urls.values())URL.revokeObjectURL(url)}
 }
-const variants=$('#variants');
-variants.onchange=()=>{index=Number(variants.value);loadAvatar()};
-input.onchange=async()=>{
- if(!input.files.length)return;
- const token=++serial;status('ファイルを確認しています…');
+// Each entry identifies one model. Keep only the current archive expanded.
+let roster=[],deck=[],previous='',encounterTimer,importing=false;
+function drawEntry(){
+ if(!deck.length){
+ deck=roster.slice();
+ for(let i=deck.length-1;i>0;i--){
+ const j=Math.floor(Math.random()*(i+1));
+ [deck[i],deck[j]]=[deck[j],deck[i]]
+ }
+ if(deck.length>1&&deck.at(-1).id===previous)
+ [deck[0],deck[deck.length-1]]=[deck.at(-1),deck[0]]
+ }
+ const entry=deck.pop();if(entry)previous=entry.id;return entry
+}
+function database(value){
+ return new Promise((resolve,reject)=>{
+ const req=indexedDB.open('gensou-local',1);
+ req.onupgradeneeded=()=>req.result.createObjectStore('models');
+ req.onerror=()=>reject(req.error);
+ req.onsuccess=()=>{
+ const db=req.result,tx=db.transaction('models',value===undefined?'readonly':'readwrite'),store=tx.objectStore('models');
+ const op=value===undefined?store.get('cast'):value===null?store.delete('cast'):store.put(value,'cast');
+ tx.oncomplete=()=>{db.close();resolve(op.result)};
+ tx.onabort=()=>{db.close();reject(tx.error)}
+ }
+ })
+}
+function summary(){
+ $('#forget').hidden=!roster.length;
+ $('#msg').textContent=roster.length?roster.length+'体からランダムに登場します。':'いつもの景色に、ふしぎな出会い。'
+}
+const restored=typeof indexedDB==='undefined'?Promise.resolve():database().then(saved=>{
+ if(Array.isArray(saved))roster=saved;
+ summary()
+}).catch(()=>{});
+function schedule(delay){
+ clearTimeout(encounterTimer);
+ if(mode===1&&roster.length)encounterTimer=setTimeout(encounter,delay)
+}
+async function encounter(){
+ const token=++serial;
+ clearTimeout(encounterTimer);
+ await restored;
+ if(mode!==1||token!==serial||importing||!roster.length)return;
+ const entry=drawEntry();
  try{
- const list=[];
- for(const file of input.files)list.push(...await unpack(file));
+ const choices=await unpack(entry.source);
  if(token!==serial)return;
- if(!list.length)throw Error('format');
- files=list;index=0;
- variants.replaceChildren(...files.map((file,i)=>new Option(file.name.split('/').pop(),i)));
- variants.hidden=files.length<2;
- loadAvatar()
- }catch(e){if(token===serial)status(e.message==='size'?'容量が大きすぎます。小さいZIPを選んでください。':'ZIPの中に読み込めるモデルが見つかりません。')}
-};
-$('#next').onclick=()=>{index=(index+1)%files.length;loadAvatar()};
-function status(msg){if(mode===1)hint(msg);else $('#msg').textContent=msg}
-async function loadAvatar(){
- const token=++serial,file=files[index];
- status('モデルを読み込んでいます…');
+ const file=choices.find(f=>f.name===entry.name);
+ if(!file)throw Error('missing');
+ await loadAvatar(file,token);
+ if(token!==serial)return;
+ place(.29+Math.random()*.42,.74+Math.random()*.14);
+ layer.style.opacity='0';
+ layer.animate?.([{opacity:0},{opacity:1}],{duration:650});
+ layer.style.opacity='1';
+ if(roster.length>1)schedule(30000+Math.random()*30000)
+ }catch(e){
+ if(token!==serial)return;
+ if(deck.length)schedule(500);
+ else hint('モデルを読み込めませんでした。ファイルと通信環境を確認してください。')
+ }
+}
+input.onchange=async()=>{
+ if(!input.files.length||importing)return;
+ const batch=Array.from(input.files);
+ importing=true;$('#choose').disabled=true;
  try{
- variants.selectedIndex=index;const isMMD=/\.pm[dx]$/i.test(file.name);if(!isMMD&&!/\.vrm$/i.test(file.name))throw Error('format');
+ await restored;
+ status('モデルを確認しています…');
+ const set=new Map(roster.map(e=>[e.id,e]));
+ let count=0;
+ for(const source of batch){
+ try{
+ for(const item of await unpack(source)){
+ if(!/\.(pmx|pmd|vrm)$/i.test(item.name))continue;
+ const id=JSON.stringify([source.name,source.size,item.name]);
+ set.set(id,{id,source,name:item.name});count++
+ }
+ }catch{}
+ }
+ if(!count){status('対応するモデルが見つかりません。');return}
+ roster=[...set.values()];deck=[];summary();
+ try{await database(roster)}catch{status('端末に保存できないため、今回はこの画面でのみ使えます。')}
+ }finally{importing=false;$('#choose').disabled=false;if(mode===1)encounter()}
+};
+$('#forget').onclick=async()=>{
+ if(importing||!confirm('このブラウザに登録したモデルをすべて解除しますか？ 元のファイルは残ります。'))return;
+ try{await database(null)}catch{status('保存データを削除できませんでした。');return}
+ roster=[];deck=[];previous='';summary()
+};
+function status(msg){if(mode===1)hint(msg);else $('#msg').textContent=msg}
+async function loadAvatar(file,token){
+const isMMD=/\.pm[dx]$/i.test(file.name);if(!isMMD&&!/\.vrm$/i.test(file.name))throw Error('format');
  const [T,L,V]=await Promise.all([import('three'),import('https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/loaders/GLTFLoader.js'),import('https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.1.3/lib/three-vrm.module.min.js')]);
  if(token!==serial)return;
  library={T,V};
@@ -542,9 +613,7 @@ async function loadAvatar(){
  const root=new T.Group();root.add(model.scene);root.scale.setScalar(1.65/height);
  model.scene.position.y-=box.min.y;
  scene.add(root);person={model,root,head:bone('head'),chest:bone('chest'),time:0,at:null,yaw:0,pitch:0};
- $('#next').hidden=files.length<2;
- status(model.missing?'一部の画像を読み込めませんでした。':mode===1?'タップで立ち位置を変更':'モデルを選択しました。カメラを開いてください。')
- }catch(e){if(token===serial)status('読み込めませんでした。モデルファイルと通信環境を確認してください。')}
+ if(model.missing)hint('一部の画像を読み込めませんでした。');
 }
 function place(x,y){
  if(!person)return;
@@ -622,21 +691,21 @@ c.onpointermove=e=>{if(drag){dx=limit(drag[2]+(drag[0]-e.clientX)*3/innerWidth);
 c.onlostpointercapture=()=>drag=null;
 $('#turn').onclick=()=>{horizontal=!horizontal;dx=dy=0;hint(horizontal?'上になぞって、目線を下げる':'上になぞって近づく');$('#turn').textContent=horizontal?'縦の隙間':'横の隙間'};
 function enter(m){
- $('#pick').hidden=m!==1;$('#next').hidden=m!==1||!person||files.length<2;
+
  if(person){person.at=null;person.yaw=person.pitch=0}
  mode=m;$('#home').hidden=true;$('#play').hidden=false;reset();target=null;horizontal=false;opacity=0;focused=false;
  $('#turn').hidden=m!==2;$('#turn').textContent='横の隙間';
  if(m===2)hint('上になぞって近づく・左右でのぞく');
- else{if(person)hint('タップで立ち位置を変更');else $("#tip").hidden=true;addEventListener('deviceorientation',orient)}
+ else{encounter(); $("#tip").hidden=true;addEventListener('deviceorientation',orient)}
 }
 let attempt=0;
 function stop(){
- layer.hidden=true;$('#msg').textContent=person?'モデルを選択済み':'いつもの景色に、ふしぎな出会い。';
+ ++serial;clearTimeout(encounterTimer);disposePerson();summary();
  attempt++;horizontal=false;sound=false;$("#audio").textContent="音 OFF";stream?.getTracks().forEach(t=>t.stop());v.srcObject=null;stream=null;mode=0;removeEventListener('deviceorientation',orient);last=null;reset();$('#home').hidden=false;$('#play').hidden=true;$('#start').disabled=false;ac?.suspend()
 }
 $('#start').onclick=async()=>{
  let id=++attempt;$('#start').disabled=true;
- $('#msg').textContent='映像は保存せず、隙間の特徴だけ端末に記憶します';
+ $('#msg').textContent='カメラを起動しています…';
  try{
  try{window.DeviceOrientationEvent?.requestPermission?.().catch(()=>{})}catch{}
  let s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
