@@ -32,7 +32,7 @@ function glow(p,r,col){let v=view(p);if(v[2]<.06)return;let [x,y]=screen(v),s=F*
 function flush(){queue.sort((p,q)=>q[0]-p[0]);for(let e of queue)e[1]();queue=[]}
 const white=['#ddd9cc','#fffef7','#fbf8eb'],stone=['#596783','#c5cadd','#8594ae'],navy=['#233952','#52647b','#344968'],gold=['#d8884e','#fff0bb','#f5b677']
 function field(t){
- let y=cl(H*.5+F*Math.tan(b),-H,2*H),g=c.createLinearGradient(0,y-H*.9,0,y+H*.8);['#071634','#37588b','#ffbb9a','#ae9eac','#444e6a'].forEach((v,i)=>g.addColorStop(i/4,v));c.fillStyle=g;c.fillRect(0,0,W,H)
+ let y=cl(H*.5+F*Math.tan(state?camB:b),-H,2*H),g=c.createLinearGradient(0,y-H*.9,0,y+H*.8);['#071634','#37588b','#ffbb9a','#ae9eac','#444e6a'].forEach((v,i)=>g.addColorStop(i/4,v));c.fillStyle=g;c.fillRect(0,0,W,H)
  for(let i=0;i<84;i++){let angle=i*2*PI/84;let pos=view([sin(angle)*65,0,-cos(angle)*65]);if(pos[2]<2)continue;let [x,h]=screen(pos),w=F*5.5/pos[2],height=w*(1+1.7*Math.abs(sin(i*19)));c.fillStyle=i%2?'#69779477':'#9092a680';c.fillRect(x-w*.5,h-height,w,height+H)
  c.fillStyle='#ffefd373';for(let j=1;j<12;j++)if(sin(i*19+j*23)>.05)c.fillRect(x-w*.37,h-height+j*w*.093,w*.42,1.4)}
  let sun=view([31,12,-55]);if(sun[2]>1){let [x,z]=screen(sun);c.fillStyle='#fff7dc';c.shadowColor='#ffbf90';c.shadowBlur=45;c.beginPath();c.arc(x,z,F*.045,0,7);c.fill();c.shadowBlur=0}
@@ -50,23 +50,23 @@ function field(t){
  box([x,h-.18,z],[w+.015,.14,d+.015],navy);box([x,.15,z],[w+.02,.3,d+.02],navy);box([x,h-.36,z],[w+.03,.045,d+.03],gold)
  }
 }
-let pauseUntil=0,clock=0,trail=[],kick=0,aim=[0,0],flash=0,damage=0
+let pauseUntil=0,clock=0,trail=[],kick=-1000,aim=[0,0],flash=0,damage=0
 function crystal(x,y,r,t,bloom=true){
  if(x<-2*r||y<-2*r||x>W+2*r||y>H+2*r)return
  c.save();c.translate(x,y)
- if(bloom){let g=c.createRadialGradient(0,0,0,0,0,r*2.3);g.addColorStop(0,'#ffffff');g.addColorStop(.37,'#acfffa94');g.addColorStop(1,'#58cbff00');c.fillStyle=g;c.fillRect(-r*2.3,-r*2.3,4.6*r,4.6*r)}
+ if(bloom){let g=c.createRadialGradient(0,0,0,0,0,r*2.3);g.addColorStop(0,'#ffffff');g.addColorStop(.37,'#c6fffae0');g.addColorStop(1,'#58cbff00');c.fillStyle=g;c.fillRect(-r*2.3,-r*2.3,4.6*r,4.6*r)}
  c.rotate(.09*sin(t));let l=.82+.13*sin(t),h=.42+.08*cos(t)
  let apex=[0,0],left=[-l*r,-h*r],right=[(1.62-l)*r,-h*r],base=[0,r*.93]
  function face(a,b,d,e,col){c.beginPath();for(let p of [a,b,d,e])c.lineTo(...p);c.closePath();c.fillStyle=col;c.fill();if(r>4){c.lineWidth=Math.min(r*.075,2);c.strokeStyle='#fff';c.stroke()}}
  face(apex,left,[(1.62-2*l)*r,-2*h*r],right,'#fff')
- face(apex,base,[left[0],base[1]+left[1]],left,'#ddffff')
+ face(apex,base,[left[0],base[1]+left[1]],left,'#e4ffff')
  face(apex,right,[right[0],base[1]+right[1]],base,'#91d7ef')
  c.restore()
 }
 function volley(center,n,ax,age,own){
  let side=2**n,scale=.11*n,phase=clock*.0016,progress=n?1-(1-cl((age-2*n)/.36,0,1))**3:1
  let origin=view(center);if(origin[2]<.05)return
- let radius=.049/Math.cbrt(side*side)
+ let radius=.056/Math.cbrt(side*side);if(own)scale=Math.min(scale,.83*W/F*origin[2],.68*H/F*origin[2])
  for(let i=0;i<side*side;i++){
  let u=((i%side+.5)/side-.5)*scale,v=((Math.floor(i/side)+.5)/side-.5)*scale
  let q=view(from(center,ax,[u*(.57+.43*progress),v*(.57+.43*progress),.24*u*sin(phase)+.015*sin(phase+i)*progress]))
@@ -83,32 +83,135 @@ function impact(e,t){
  queue.push([v[2]-.01,()=>{c.save();c.globalAlpha=(1-f)**2;c.strokeStyle=col;c.lineWidth=2+s*.025*(1-f);c.beginPath();c.arc(x,y,s*Math.sqrt(f),0,7);c.stroke()
  for(let i=0;i<(e.k===3?28:9);i++){let angle=i*2.4,d=s*(.5+.5*sin(77*i))*(1-(1-f)**3),X=d*cos(angle),Y=d*sin(angle);c.strokeStyle=i%2?col:'#fff';c.lineWidth=1+s*.018;c.beginPath();c.moveTo(x+.64*X,y+.64*Y);c.lineTo(x+X,y+Y);c.stroke()}c.restore()}])
 }
+let pose=0,flex=0,swayX=0,swayY=0,breath=0,pulse=0,shownHand=[],source=null
+const mix=(a,b,u)=>a+(b-a)*u,lerp=(a,b,u)=>a.map((x,i)=>mix(x,b[i],u))
+function patch(points,fill,line,width=1){
+ c.beginPath();points.forEach(p=>c.lineTo(...p));c.closePath();c.fillStyle=fill;c.fill()
+ if(line){c.strokeStyle=line;c.lineWidth=width;c.stroke()}
+}
+function shade(u,v,colors){
+ let g=c.createLinearGradient(...u,...v);colors.forEach((a,i)=>g.addColorStop(i/(colors.length-1),a));return g
+}
+function segment(u,v,r,s,colors,edge){
+ let d=unit(sub(v,u)),n=[-d[1],d[0]],A=add(u,n,r),B=add(v,n,s),C=add(v,n,-s),D=add(u,n,-r)
+ c.beginPath();c.moveTo(...A);c.lineTo(...B);c.bezierCurveTo(...add(B,d,s*1.22),...add(C,d,s*1.22),...C)
+ c.lineTo(...D);c.bezierCurveTo(...add(D,d,-r*1.08),...add(A,d,-r*1.08),...A);c.closePath()
+ c.fillStyle=shade(A,D,colors);c.fill()
+ if(edge){c.strokeStyle=edge;c.lineWidth=Math.max(.6,s*.08);c.stroke()}
+}
 function glove(p,ax,coords,own){
- let pts=[[.125,-.19,.39]],open=own?charge:true
- for(let j=0;j<5;j++)for(let k=0;k<4;k++){
- let t=k*[0,.031,.035,.032,.027][j]
- pts.push(j===0?[.072-.014*k,-.16+.018*k,.41+.007*k]:[.092+(j-2.5)*(.025+.003*k)-t*.48,-.129+t*(open?.58:.36)+(j-2)*.007,.457+t*.76-k*k*(open?.001:.004)])}
- if(coords?.length===63)pts=pts.map((_,i)=>coords.slice(i*3,i*3+3))
- let fit=own?Math.min(1,.33*W/F/.25):1,off=own?Math.max(0,1-(clock-kick)/230)*.027:0
- let joints=pts.map(q=>from(p,ax,[q[0]*fit,q[1]+off,q[2]-off]))
- let elbow=from(p,ax,[.26*fit,-.43,.24])
- rod(elbow,joints[0],.089,'#101c32');rod(elbow,joints[0],.064,'#253951')
- let palm=[0,1,5,9,13,17].map(i=>view(joints[i]))
- poly(palm,'#243b50','#92c8db')
- for(let i=1;i<=20;i++){
- let j=i%4===1?0:i-1,r=i%4===1?.03:i%4===0?.016:.021
- rod(joints[j],joints[i],r+.003,'#0d2137')
- rod(add(joints[j],sub(joints[i],joints[j]),.15),joints[i],r*.82,i%4===1?'#45617d':'#c2d7e1',.012)
- if(i%4===0)rod(joints[i],joints[i],.012,open?'#9ffff6':'#f2ffff',.023)
+ let spread=own?pose:+!!state.ps[1-id].charge,grasp=own?flex:0
+ let X=own?Math.min(.155,W/F*.16)+swayX:.14,Y=-Math.min(.158,H/F*.205)+spread*.028+(own?breath+swayY+pulse*.024:0)
+ let wrist=[X+.034,Y-.047,.445],pts=[wrist]
+ for(let j=0;j<5;j++){
+ let root=[X-.028+(2.5-j)*.021,Y+.006+(2-j)*.012,.498-(2-j)*.012]
+ if(!j){for(let q of [[.029,-.022,.445],[.043,.007,.438],[.039,.036,.431],[.025,.054,.428]])pts.push([X+q[0]-grasp*.033,Y+q[1]-grasp*.022,q[2]]);continue}
+ pts.push(root)
+ for(let k=0;k<3;k++){
+ let len=[.036,.025,.019][k]*[0,1,1.09,1,.81][j]
+ let angle=.2+spread*.18+(k*.48+.07*(j-2))*(1.2-.52*spread)+grasp*(.7+k*.66)
+ root=add(root,[-.91*cos(angle)+.055*(j-2),sin(angle),.38*cos(angle)-grasp*.18],len)
+ pts.push(root)}
  }
- let band=add(joints[0],sub(elbow,joints[0]),.12)
- rod(band,band,.083,'#162739',.08);rod(band,band,.056,'#52718c',.081);rod(band,band,.036,'#122338',.082);glow(add(band,ax[2],-.085),.022,'#68fff1')
- return joints
+ if(coords?.length===63)pts=pts.map((_,i)=>coords.slice(3*i,3*i+3))
+ let joints=pts.map(q=>from(p,ax,q)),vs=joints.map(view)
+ if(vs.some(q=>q[2]<.07))return joints
+ let P=vs.map(screen),z=vs[0][2],scale=F/z,elbow=own?[P[0][0]+.17*scale,P[0][1]+.22*scale]:screen(view(from(p,ax,[.27,-.35,.04])))
+ queue.push([z,()=>{
+ c.save();c.lineJoin='round'
+ let leather=['#0b1423','#263b53','#41566c','#1a2a40','#080f20'],skin=['#93504a','#da8874','#ffc6a1','#ffe1be',spread>.5?'#dcffff':'#ffbd98']
+ let w=P[0],dir=unit(sub(elbow,w)),normal=[dir[1],-dir[0]],base=add(w,dir,.038*scale)
+ segment(elbow,base,scale*.065,scale*.039,leather,'#091326')
+ segment(base,w,.032*scale,.032*scale,skin)
+ function band(t,h,r,col){let o=add(w,dir,t*scale),a=add(o,normal,r*scale),b=add(o,normal,-r*scale);patch([a,b,add(b,dir,h*scale),add(a,dir,h*scale)],shade(a,b,col))}
+ band(.022,.039,.045,leather);band(.026,.003,.045,['#469990','#adffff','#458493']);band(.047,.002,.045,['#8d7055','#ffe1ac','#855f46'])
+ let cross=unit(sub(P[5],P[17])),left=add(w,cross,.029*scale),right=add(w,cross,-.029*scale)
+ let palm=[left,P[5],P[9],P[13],P[17],right]
+ let finger=(j)=>{
+ for(let i=j;i<j+3;i++){
+ let k=i-j,r=(j===1?.012:j===17?.0086:.0099)*F/vs[i][2]
+ segment(P[i],P[i+1],r*(1-.1*k),r*(.93-.1*k),skin,'#83473e99')
+ if(k===2){let tip=P[i+1];segment(lerp(P[i],tip,.53),lerp(P[i],tip,.87),r*.47,r*.44,['#e59884','#ffd5b9','#fff2d8'])}
+ }}
+ for(let j of [5,9,13,17])finger(j)
+ patch(palm,shade(P[9],w,[spread>.4?'#dffff9':'#ffe0ba','#ffc197','#c6715e']))
+ for(let j of [5,9,13,17])segment(lerp(w,P[j],.18),P[j],.013*scale,.0105*scale,skin)
+ patch([left,...[5,9,13,17].map(i=>lerp(w,P[i],.94)),right],shade(P[9],w,['#ffcca7','#ffba94','#df896e']))
+ segment(w,P[1],.025*scale,.018*scale,skin);finger(1)
+ c.restore()
+ }]);return joints
+}
+let traces=new Map(),stamp=0,interval=50,lastA=0,lastB=0,camA=0,camB=0,walkPhase=0,runSpeed=0,launch=null
+const colors=['#88faff','#aaffb4','#bcacff','#ff8838']
+function receive(m,now){
+ interval=cl(now-stamp,30,95);stamp=now
+ let next=new Map()
+ for(let [p,k,num,owner] of m.balls){
+ if(num==null)num=next.size;let prev=traces.get(num),start=prev?lerp(prev.start,prev.p,cl((now-prev.t)/prev.dt,0,1)):m.ps[owner]?.p||p
+ let path=prev?[prev.p,...prev.path].slice(0,k===1||k===2?7:4):[start]
+ next.set(num,{p,k,start,path,t:now,dt:interval,owner})
+ }
+ traces=next
+}
+function bolt(points,k,power=1){
+ let vs=points.map(view),head=vs[0],col=colors[k]
+ if(head[2]<.06)return
+ let [x,y]=screen(head),size=cl(F*.061/head[2],2.5,17)*power
+ for(let j=1;j<vs.length;j++){
+ let a=vs[j-1],b=vs[j];if(Math.min(a[2],b[2])<.08)continue
+ let u=screen(a),v=screen(b),n=unit([u[1]-v[1],v[0]-u[0]])
+ let width=size*(1-(j-1)/vs.length)
+ queue.push([(a[2]+b[2])/2,()=>{c.save();c.globalAlpha=1-(j-1)/vs.length
+ for(let f of [2.3,.85,.29]){
+ let r=f*width,s=j===vs.length-1?0:r*.8
+ patch([add(u,n,r),add(v,n,s),add(v,n,-s),add(u,n,-r)],f>1?col+'42':f>.5?col:'#ffffff')}
+ c.restore()}])
+ }
+ queue.push([head[2]-.01,()=>{
+ c.save();c.translate(x,y);let r=size*4,g=c.createRadialGradient(0,0,0,0,0,r)
+ g.addColorStop(0,'#ffffff');g.addColorStop(.23,col);g.addColorStop(1,col+'00');c.fillStyle=g;c.fillRect(-r,-r,2*r,2*r)
+ c.rotate(clock*.008);c.fillStyle='#fff';c.fillRect(-size*.68,-size*.68,1.36*size,1.36*size)
+ c.restore() }])
+}
+function flight(t){
+ for(let h of traces.values()){
+ let f=cl((t-h.t)/h.dt,0,1),head=lerp(h.start,h.p,f),points=[head,...h.path]
+ if(h.owner===id&&launch&&t-launch.t<450){
+ let v=view(head),dist=hypot(...sub(head,launch.eye)),weight=Math.max(0,1-dist/6)**2
+ if(v[2]>0)points[0]=add(head,sub(launch.o,launch.eye),weight)
+ points=points.map((p,i)=>i?add(p,sub(launch.o,launch.eye),Math.max(0,1-hypot(...sub(p,launch.eye))/6)**2):p)
+ }
+ bolt(points,h.k,traces.size>12?.75:1)
+ }
+ if(!launch)return
+ let f=(t-launch.t)/160;if(f>=1)return
+ let {o,k,target}=launch
+ let step=u=>lerp(o,target,cl(u,0,1))
+ if(![...traces.values()].some(h=>h.owner===id))bolt([step(f),step(f-.24),step(f-.6)],k)
+ if(f<.55)glow(o,.16*(1-f/.55),colors[k])
+}
+function camera(t){
+ let dt=cl((t-clock)/1000,.001,.06);clock=t
+ if(!state){a=.3+.34*sin(t*.00018);[right,up,forward]=axes(a,b);return}
+ let me=state.ps[id],pos=me.p,gain=r=>1-Math.exp(-r*dt),dist=hypot(...sub(eye,pos))
+ eye=dist>1?pos.slice():lerp(eye,pos,gain(24))
+ runSpeed=mix(runSpeed,cl(dist*4,0,1),gain(10));walkPhase+=dt*10*runSpeed
+ let da=Math.atan2(sin(a-lastA),cos(a-lastA))
+ swayX=mix(swayX,cl(-da/dt*.006,-.024,.024),gain(11))
+ swayY=mix(swayY,cl((lastB-b)/dt*.006,-.02,.02),gain(11))
+ lastA=a;lastB=b
+ camA+=Math.atan2(sin(a-camA),cos(a-camA))*gain(motion?23:47)
+ camB=mix(camB,b,gain(motion?23:47))
+ pose=mix(pose,charge?1:0,gain(15));flex=mix(flex,t-kick<180?1:0,gain(25))
+ pulse=t-kick<270?sin(PI*(t-kick)/270)*Math.exp(-(t-kick)/120):0
+ breath=.002*sin(t*.0028)+.005*runSpeed*sin(walkPhase)
+ shownHand=hand.length===shownHand.length?lerp(shownHand,hand,gain(35)):hand.slice()
+ ;[right,up,forward]=axes(camA,camB+.016*pulse)
 }
 function character(p,own){
  let pos=own?eye:p.p,ax=own?[right,up,forward]:axes(p.a,p.b)
  if(!own){let [x,y,z]=pos;box([x,1.15,z],[.63,.78,.48],navy);box([x,1.62,z],[.39,.38,.39],stone);rod([x-.16,.78,z],[x-.2,.12,z],.24,'#243349');rod([x+.16,.78,z],[x+.2,.12,z],.24,'#243349');box([x,1.54,z],[.44,.1,.44],['#ff5445','#ff9a69','#ff6952']);glow([x,2.12,z],.16,'#ff5935')}
- let joints=glove(pos,ax,own?hand:p.hand,own),k=own?$('skill').selectedIndex:p.kind
+ let joints=glove(pos,ax,own?shownHand:p.hand,own),k=own?$('skill').selectedIndex:p.kind
  if(!(own?charge:p.charge))return
  let center=from(pos,ax,[0,0,.83])
  if(k===4){
@@ -120,11 +223,11 @@ function character(p,own){
  let palm=joints[9],depth=dot(sub(palm,pos),ax[2])+.125
  let x=dot(sub(palm,pos),ax[0]),y=dot(sub(palm,pos),ax[1])+.165+.006*sin(clock*.003)
  if(own){let limit=Math.max(0,.46*depth*W/F-Math.max(.055,n*.055));x=cl(x,-limit,limit);y=cl(y,-.28*depth*H/F,.28*depth*H/F)}
- center=from(pos,ax,[x,y,depth]);volley(center,n,ax,p.charge,own)
+ center=from(pos,ax,[x,y,depth]);if(own)source=center;volley(center,n,ax,p.charge,own)
 }
-function render(t){clock=t;requestAnimationFrame(render);if(!state)a=.3+.34*sin(t*.00018);[right,up,forward]=axes(a,b);field(t)
+function render(t){camera(t);requestAnimationFrame(render);field(t)
  if(state){let me=state.ps[id],other=state.ps[1-id];if(state.ready)character(other,false)
- for(let [q,k] of state.balls)glow(q,.19,k===3?'#ff9b44':'#fffada')
+ flight(t)
  effects=effects.filter(e=>t-e.t<550);for(let e of effects.slice(-16))impact(e,t);
  flush();character(me,true)}flush()
  if(!state){if(H>650)crystal(W/2,H/2-230+5*sin(t*.002),Math.min(38,H*.052),t*.001);return}
@@ -136,16 +239,21 @@ function render(t){clock=t;requestAnimationFrame(render);if(!state)a=.3+.34*sin(
 requestAnimationFrame(render)
 
 function tell(t){$('tip').textContent=t;toast=performance.now()+2600}
-function send(fire=false){if(!state||ws?.readyState!==1)return;if(fire)pauseUntil=performance.now()+80;else if(performance.now()<pauseUntil)return;ws.send(JSON.stringify({a:a+(fire?aim[0]:0),b:b+(fire?aim[1]:0),u:move[0]+(+!!key.d)-(+!!key.a),v:move[1]+(+!!key.w)-(+!!key.s),k:$('skill').selectedIndex,c:charge,fire,h:hand}))}
+function send(fire=false){if(!state||ws?.readyState!==1)return;if(fire)pauseUntil=performance.now()+80;else if(performance.now()<pauseUntil)return;ws.send(JSON.stringify({a:fire?camA+aim[0]:a,b:fire?camB+aim[1]:b,u:move[0]+(+!!key.d)-(+!!key.a),v:move[1]+(+!!key.w)-(+!!key.s),k:$('skill').selectedIndex,c:charge,fire,h:hand}))}
 setInterval(()=>send(),50)
-function hold(on){if(on===charge)return;charge=on;if(!on)kick=performance.now();$('cast').textContent=on?($('skill').selectedIndex===4?'解除':'発射'):'構える';send(!on&&$('skill').selectedIndex!==4);if(!on){aim=[0,0];trail=[]}}
+function hold(on){if(on===charge)return;charge=on;if(!on&&state&&$('skill').selectedIndex!==4){
+ kick=performance.now()
+ let o=source||from(eye,[right,up,forward],[.06,.02,.6])
+ launch={t:kick,o,k:$('skill').selectedIndex,eye:eye.slice(),target:add(eye,axes(camA+aim[0],camB+aim[1])[2],4.4)}
+ source=null
+ }$('cast').textContent=on?($('skill').selectedIndex===4?'解除':'発射'):'構える';send(!on&&$('skill').selectedIndex!==4);if(!on){aim=[0,0];trail=[]}}
 function connect(room){
  if(ws)return;$('error').textContent='接続中…';let s=ws=new WebSocket((location.protocol==='https:'?'wss':'ws')+'://'+location.host+'/ws?code='+encodeURIComponent(room))
  s.onmessage=e=>{let m=JSON.parse(e.data);if(m.error){$('error').textContent=m.error;return}
- if(m.walls){({id,walls,code,solo}=m);a=id?PI:0;b=0;eye=[0,1.52,id?-13:13];$('room').textContent=solo?'練習':code;home.hidden=true;ui.hidden=false;$('error').textContent='';return}
+ if(m.walls){({id,walls,code,solo}=m);lastA=camA=a=id?PI:0;lastB=camB=b=0;eye=[0,1.52,id?-13:13];$('room').textContent=solo?'練習':code;home.hidden=true;ui.hidden=false;$('error').textContent='';return}
  if(state&&m.ps[id].hp<state.ps[id].hp)damage=performance.now()
  if(state&&m.ps[1-id].hp<state.ps[1-id].hp)flash=performance.now()
- state=m;let p=m.ps[id],q=m.ps[1-id];eye=p.p
+ receive(m,performance.now());state=m;let p=m.ps[id],q=m.ps[1-id]
  $('hp').textContent='HP '+Math.ceil(p.hp)+'　'+p.score+' : '+q.score+'　相手 '+Math.ceil(q.hp)
  $('msg').textContent=!m.ready?'相手の参加待ち　'+code:!p.hp?'敗北':!q.hp?'勝利':''
  if(performance.now()>toast)$('tip').textContent=charge?($('skill').selectedIndex===4?'防御中':4**Math.floor(p.charge/2)+' 個　握るか離して発射'):detect?(hand.length?'振って握ると発射':'手を映してください'):'長押しして離す'
@@ -153,7 +261,7 @@ function connect(room){
  }
  s.onclose=()=>{if(s!==ws)return;ws=null;if(!$('error').textContent||$('error').textContent==='接続中…')$('error').textContent='接続が切れました。もう一度お試しください';leave()}
 }
-function leave(){let s=ws;ws=null;s?.close();stopCam();state=null;motion=false;base=null;charge=false;key={};move=[0,0];touch=null;walls=[];effects=[];home.hidden=false;ui.hidden=true;eye=[0,3,15];b=-.13;$('gyro').textContent='ジャイロ';$('cast').textContent='構える';$('stick').firstChild.style.transform=''}
+function leave(){let s=ws;ws=null;s?.close();source=launch=null;traces.clear();shownHand=[];pose=flex=0;stopCam();state=null;motion=false;base=null;charge=false;key={};move=[0,0];touch=null;walls=[];effects=[];home.hidden=false;ui.hidden=true;eye=[0,3,15];b=-.13;$('gyro').textContent='ジャイロ';$('cast').textContent='構える';$('stick').firstChild.style.transform=''}
 $('exit').onclick=leave;$('solo').onclick=()=>connect('SOLO');$('create').onclick=()=>connect('');$('join').onclick=()=>{let t=$('code').value.trim().toUpperCase();if(/^[A-F0-9]{8}$/.test(t))connect(t);else $('error').textContent='8桁のコードを入力してください'}
 $('room').onclick=async()=>{if(solo){tell('中央の標的を狙おう');return}try{await navigator.clipboard.writeText(code);tell('コードをコピーしました')}catch{tell(code)}}
 $('skill').onchange=()=>{charge=false;$('cast').textContent='構える';send()}
@@ -162,7 +270,7 @@ onkeyup=e=>{key[e.key.toLowerCase()]=false;if(e.code==='Space')hold(false)}
 function drag(el,down,slide,end){let pointer=null;el.onpointerdown=e=>{if(pointer!==null)return;pointer=e.pointerId;el.setPointerCapture(pointer);down(e)};el.onpointermove=e=>{if(e.pointerId===pointer)slide(e)};el.onpointerup=el.onpointercancel=el.onlostpointercapture=e=>{if(pointer===e.pointerId){pointer=null;end(e)}}}
 let pad=$('stick');function walk(e){let r=pad.getBoundingClientRect(),x=e.clientX-r.left-55,y=e.clientY-r.top-55,n=Math.max(34,hypot(x,y));move=[x/n,-y/n];pad.firstChild.style.transform='translate('+34*x/n+'px,'+34*y/n+'px)'}
 drag(pad,walk,walk,()=>{move=[0,0];pad.firstChild.style.transform=''})
-function steer(e){if(!state||!touch)return;a+=(e.clientX-touch.clientX)*1.12/F;b=cl(b-(e.clientY-touch.clientY)*1.12/F,-1.35,1.35);touch=e}
+function steer(e){if(!state||!touch||touch.pointerId!==e.pointerId)return;a+=(e.clientX-touch.clientX)*1.12/F;b=cl(b-(e.clientY-touch.clientY)*1.12/F,-1.35,1.35);touch=e}
 drag(can,e=>touch=e,steer,()=>touch=null)
 drag($('cast'),e=>{touch=e;hold(true)},steer,()=>{touch=null;hold(false)})
 $('gyro').onclick=async()=>{try{if(!window.DeviceOrientationEvent)throw 1;if(!motion&&DeviceOrientationEvent.requestPermission&&await DeviceOrientationEvent.requestPermission()!=='granted')throw 1;motion=!motion;base=null;$('gyro').textContent=motion?'視点 ON':'ジャイロ';if(motion)setTimeout(()=>{if(motion&&!base)tell('センサー未検出。スワイプ可能')},2400)}catch{tell('傾きセンサーが使えません')}}
