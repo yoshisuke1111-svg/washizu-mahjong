@@ -32,7 +32,7 @@ small{letter-spacing:.35em;color:#ffdfc8}footer{width:min(88%,350px)}
 #choose{background:#211b35a3}
 #msg{line-height:1.6;color:#fff5ec}
 #actors{pointer-events:none;z-index:1}#play{z-index:2;background:none}
-#pick{position:absolute;bottom:4%;left:14px;background:#21182e9c}
+#xr{font-size:12px;height:38px;padding:0 12px}#center{font-size:12px}#pick{position:absolute;bottom:4%;left:14px;background:#21182e9c}
 nav{gap:5px}nav button{padding:0 12px}
 @media(max-height:540px){header{top:15%;left:6%;right:auto}footer{width:43%;right:4%;left:auto}#msg{margin:4px 0}}
 </style>
@@ -61,9 +61,9 @@ nav{gap:5px}nav button{padding:0 12px}
 <header><h1>幻想日和</h1><small>GENSŌ BIYORI</small></header>
 <footer><p id="msg">いつもの景色に、ふしぎな出会い。</p>
 <button id="start"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 7H7L9 4H15L17 7H22V20H2Z"/><circle cx="12" cy="13" r="4"/></svg>カメラを開く</button>
-<button id="meet">試しに会う</button><button hidden id="forget" style="padding:0 8px;font-size:12px">登録解除</button><button id="demo">隙間をのぞく</button><button id="credit">作品情報</button></footer></main>
+<button hidden id="xr">空間AR</button><button id="meet">試しに会う</button><button hidden id="forget" style="padding:0 8px;font-size:12px">登録解除</button><button id="demo">隙間をのぞく</button><button id="credit">作品情報</button></footer></main>
 <main id="play" hidden><p id="tip" role="status"></p><button id="exit" aria-label="終了">×</button>
-<nav><button id="another" hidden>次の子</button><button id="turn" hidden>横の隙間</button><button id="audio">音 OFF</button></nav></main>
+<nav><button id="center">正面に戻す</button><button id="another" hidden>次の子</button><button id="turn" hidden>横の隙間</button><button id="audio">音 OFF</button></nav></main>
 <style>
 .preview{height:100dvh;background:radial-gradient(ellipse at 50% 83%,#99778c 0,#44324f 41%,#15152b 100%)}
 #meet,#credit,#demo,#forget{height:38px;margin:8px 0 0;font-size:12px;padding:0 9px;background:#231c33ad}
@@ -405,6 +405,7 @@ function camera(t){
  if(scan.width!==n||scan.height!==m){scan.width=n;scan.height=m}
  ctx.drawImage(v,(n-k*v.videoWidth)/2,(m-k*v.videoHeight)/2,k*v.videoWidth,k*v.videoHeight);
  let data=ctx.getImageData(0,0,n,m).data;
+ groundFlow(data,n,m,t);
  if(!track){
  advance(t,elapsed,moving(data,n,m,t));
  if(!places.length&&t>=armedUntil)return;
@@ -503,7 +504,7 @@ async function mmd(file,T){
  const mesh=await new MMDLoader(manager).setResourcePath('').loadAsync(main);
  await done;
  for(const mat of mesh.material){mat.emissive?.multiplyScalar(.25);mat.specular?.multiplyScalar(.15)}
- const names={head:'頭',chest:'上半身',leftUpperArm:'左腕',rightUpperArm:'右腕'};
+ const names={head:'頭',chest:'上半身',leftUpperArm:'左腕',rightUpperArm:'右腕',leftLowerArm:'左ひじ',rightLowerArm:'右ひじ',leftUpperLeg:'左足',rightUpperLeg:'右足',leftLowerLeg:'左ひざ',rightLowerLeg:'右ひざ',hips:'下半身',leftFoot:'左足首',rightFoot:'右足首'};
  const blink=mesh.morphTargetDictionary?.['まばたき'];
  return {scene:mesh,missing,humanoid:{getNormalizedBoneNode:key=>mesh.skeleton.getBoneByName(names[key])},
  expressionManager:{setValue:(_,v)=>{if(blink!=null)mesh.morphTargetInfluences[blink]=v}},update:()=>mesh.updateMatrixWorld(true)}
@@ -556,7 +557,7 @@ async function encounter(){
  if((mode!==1&&mode!==3)||token!==serial||importing)return;
  const entry=drawEntry();
  try{
- if(!person)hint('誰かの気配がする…');
+ if(!person&&!real&&mode===1)hint('床をタップして配置・指を広げて接近');
  let archive=entry.source;
  if(entry.url){
  const response=await fetch(entry.url,{signal:AbortSignal.timeout?AbortSignal.timeout(45000):undefined});
@@ -567,10 +568,11 @@ async function encounter(){
  if(token!==serial)return;
  const file=entry.url?choices[0]:choices.find(f=>f.name===entry.name);
  if(!file)throw Error('missing');
- await loadAvatar(file,token);
+ await loadAvatar(file,token,entry.id);
  if(token!==serial)return;
- if(!person.model.missing)$('#tip').hidden=true;
- place(mode===3 ? .5:.34+Math.random()*.32,mode===3 ? .79:.75+Math.random()*.09);
+ if(!person.model.missing&&real&&!real.placed)hint('床に円を合わせてタップ');
+ if(!anchor||mode===3||real)place(mode===3 ? .5:.39+Math.random()*.22,.79,true);
+ else person.facing=Math.atan2(eye.x-anchor.x,eye.z-anchor.z);
  layer.style.opacity='0';
  layer.animate?.([{opacity:0},{opacity:1}],{duration:650});
  layer.style.opacity='1';
@@ -610,7 +612,15 @@ $('#forget').onclick=async()=>{
  roster=[];deck=[];previous='';summary()
 };
 function status(msg){if(mode===1)hint(msg);else $('#msg').textContent=msg}
-async function loadAvatar(file,token){
+function setupRenderer(T){
+ if(!renderer){
+ renderer=new T.WebGLRenderer({canvas:layer,alpha:true,antialias:true});
+ scene=new T.Scene();lens=new T.PerspectiveCamera(42,1,.01,80);
+ const light=new T.DirectionalLight(0xfff4e6,1.05);light.position.set(-2,4,3);
+ scene.add(new T.HemisphereLight(0xffffff,0xe0ccce,.88),light)
+ }
+}
+async function loadAvatar(file,token,key){
 const isMMD=/\.pm[dx]$/i.test(file.name);if(!isMMD&&!/\.vrm$/i.test(file.name))throw Error('format');
  const [T,L,V]=await Promise.all([import('three'),import('https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/loaders/GLTFLoader.js'),import('https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.1.3/lib/three-vrm.module.min.js')]);
  if(token!==serial)return;
@@ -622,12 +632,7 @@ const isMMD=/\.pm[dx]$/i.test(file.name);if(!isMMD&&!/\.vrm$/i.test(file.name))t
  const asset=isMMD?null:await loader.parseAsync(await file.arrayBuffer(),'');
  const model=isMMD?await mmd(file,T):asset.userData.vrm;
  if(token!==serial||!model){V.VRMUtils.deepDispose(model?.scene||asset.scene);if(!model)throw Error('format');return}
- if(!renderer){
- renderer=new T.WebGLRenderer({canvas:layer,alpha:true,antialias:true});
- scene=new T.Scene();lens=new T.PerspectiveCamera(42,1,.01,80);
- const light=new T.DirectionalLight(0xfff4e6,1.05);light.position.set(-2,4,3);
- scene.add(new T.HemisphereLight(0xffffff,0xe0ccce,.88),light)
- }
+ setupRenderer(T);
  disposePerson();
  if(!isMMD)V.VRMUtils.rotateVRM0(model);
  const bone=name=>model.humanoid.getNormalizedBoneNode(name);
@@ -640,38 +645,170 @@ const isMMD=/\.pm[dx]$/i.test(file.name);if(!isMMD&&!/\.vrm$/i.test(file.name))t
  const root=new T.Group();root.add(model.scene);root.scale.setScalar(1.65/height);
  model.scene.position.y-=box.min.y;
  scene.add(root);person={model,root,head:bone('head'),chest:bone('chest'),time:0,at:null,yaw:0,pitch:0};
+ prepareActor(person,bone,key);
  if(model.missing)hint('一部の画像を読み込めませんでした。');
 }
-function place(x,y){
+const castStyle={
+ tewi:[1.38,1.36,'hop wave skip peek giggle'],hina:[1.53,.9,'spin glide bow sway twirl'],
+ iku:[1.72,.83,'float point stretch turn salute'],tenshi:[1.56,1.12,'float fold hop kick spin'],
+ satori:[1.46,.78,'think peek nod listen greet'],mizuchi:[1.61,.98,'glide turn glance float fold']
+};
+const repertoire='bow wave nod think glance peek fold step hop turn point stretch sway salute giggle listen greet kick spin float skip glide twirl'.split(' ');
+let anchor,eye,flow,heading,orbit=0,zoom=1,level=0,shadow,previewTouch=new Map(),gesture,real=null;
+function clearPose(){
+ anchor=eye=flow=heading=gesture=null;previewTouch.clear();orbit=level=0;zoom=1
+}
+function makeShadow(T){
+ const cv=document.createElement('canvas');cv.width=cv.height=128;
+ const ctx=cv.getContext('2d'),grad=ctx.createRadialGradient(64,64,0,64,64,64);
+ grad.addColorStop(0,'rgba(17,10,25,.74)');grad.addColorStop(.45,'rgba(18,11,24,.33)');grad.addColorStop(1,'rgba(0,0,0,0)');
+ ctx.fillStyle=grad;ctx.fillRect(0,0,128,128);
+ shadow=new T.Mesh(new T.PlaneGeometry(1.12,.69),new T.MeshBasicMaterial({map:new T.CanvasTexture(cv),transparent:true,depthWrite:false}));
+ shadow.rotation.x=-Math.PI/2;scene.add(shadow)
+}
+function prepareActor(p,bone,key){
+ const [height,speed,chosen]=castStyle[key]||[1.58,1,'wave bow nod'];
+ p.key=key;p.speed=speed;p.fav=chosen.split(' ');p.bones={};p.clock=0;p.duration=0;p.queue=[];p.height=height;
+ p.root.scale.multiplyScalar(height/1.65);
+ for(const id of ['head','chest','hips',...['left','right'].flatMap(side=>['UpperArm','LowerArm','UpperLeg','LowerLeg','Foot','Hand'].map(x=>side+x))]){
+ const b=bone(id);if(b)p.bones[id]=[b,b.rotation.clone()]
+ }
+ p.action=p.fav[0];p.duration=3.5;p.lift=0
+}
+function act(p,dt){
+ p.clock+=dt*p.speed;
+ if(p.clock>=p.duration){
+ if(!p.queue.length){
+ p.queue=repertoire.slice();
+ for(let i=p.queue.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[p.queue[i],p.queue[j]]=[p.queue[j],p.queue[i]]}
+ }
+ const prev=p.action;
+ p.action=Math.random()<.32?p.fav[Math.floor(Math.random()*p.fav.length)]:p.queue.pop();
+ if(prev===p.action)p.action=p.queue.pop()||'nod';
+ p.clock=0;p.duration=3.6+Math.random()*2.4
+ }
+ const u=clamp(p.clock/p.duration),f=clamp(u*1.25),s=smooth(f*4)*smooth((1-f)*4),q=f*Math.PI*2;
+ const sin=Math.sin,cos=Math.cos,beat=sin(q*2),t=p.time/1000;
+ let tilt=.04*cos(t),yaw=.11*sin(.94*t),pitch=0,bend=.016*sin(t*2),torso=0,spin=0,lift=0,stride=0,dx=0,dz=0;
+ let l=[0,0,0],r=[0,0,0],le=0,re=0,leg=0;
+ switch(p.action){
+ case 'bow':bend+=.51*s;pitch=.19*s;break;
+ case 'wave':r=[-.42*s,0,-(1.8+.22*sin(4*q))*s];re=-.62*s;tilt+=.1*s;break;
+ case 'nod':pitch=.23*s*sin(3*q);break;
+ case 'think':r=[-.84*s,.66*s,-.18*s];re=-1.94*s;pitch=.19*s;tilt-=.18*s;break;
+ case 'glance':yaw+=.78*beat*s;torso=.34*beat*s;break;
+ case 'peek':bend+=.27*s;tilt+=.29*s;yaw+=.39*s;break;
+ case 'fold':l=[-.72*s,-.66*s,.04*s];r=[-.68*s,.66*s,-.04*s];le=re=-1.13*s;break;
+ case 'step':case 'skip':
+ stride=.43*sin(q*3)*s;dz=.48*sin(q/2)**2;
+ lift=(p.action==='skip' ? .1:.023)*Math.abs(sin(3*q))*s;
+ l[0]=-stride;r[0]=stride;break;
+ case 'hop':lift=.24*Math.max(0,1-((f-.5)*4)**2);l[2]=.85*s;r[2]=-.85*s;break;
+ case 'turn':spin=1.93*s;yaw-=.43*s;break;
+ case 'point':r=[-1.32*s,.2*s,-.4*s];yaw=-.42*s;break;
+ case 'stretch':l[2]=2.33*s;r[2]=-2.33*s;pitch=-.29*s;break;
+ case 'sway':tilt+=.18*s*beat;torso=.42*s*beat;l[2]=.52*s;r[2]=-.52*s;break;
+ case 'salute':r=[-.62*s,0,-1.13*s];re=-1.59*s;break;
+ case 'giggle':le=re=-1.65*s;r[0]=l[0]=-.79*s;bend+=(.11+.05*sin(q*6))*s;break;
+ case 'listen':l[2]=1.04*s;le=-1.72*s;tilt+=.23*s;break;
+ case 'greet':l[0]=r[0]=-.66*s;l[2]=.72*s;r[2]=-.72*s;bend+=.17*s;break;
+ case 'kick':leg=.61*s;r[2]=-.55*s;l[2]=.55*s;break;
+ case 'spin':case 'twirl':spin=2*Math.PI*smooth(f);l[2]=s;r[2]=-s;if(p.action==='twirl')lift=.14*s;break;
+ case 'float':lift=(.31+.045*beat)*s;l[2]=.61*s;r[2]=-.61*s;break;
+ case 'glide':lift=.17*s;dx=.32*sin(q)*s;torso=sin(q)*.35*s;break
+ }
+ function pose(key,x=0,y=0,z=0){
+ const joint=p.bones[key];if(!joint)return;
+ const [b,rest]=joint;b.rotation.set(rest.x+x,rest.y+y,rest.z+z,rest.order)
+ }
+ pose('head',pitch,yaw,tilt);pose('chest',bend,torso,0);
+ pose('leftUpperArm',...l);pose('rightUpperArm',...r);
+ pose('leftLowerArm',le);pose('rightLowerArm',re);
+ pose('leftUpperLeg',stride-leg);pose('rightUpperLeg',-stride);
+ pose('leftLowerLeg',Math.max(0,-stride)*.8);pose('rightLowerLeg',Math.max(0,stride)*.8);
+ p.root.rotation.y=p.facing+spin;
+ p.root.position.copy(anchor);p.root.position.x+=dx*cos(p.facing)+dz*sin(p.facing);
+ p.root.position.z+=dz*cos(p.facing)-dx*sin(p.facing);
+ shadow.position.copy(p.root.position);shadow.position.y+=.004;
+ shadow.material.opacity=.88-lift*1.3;shadow.scale.setScalar(1+lift);
+ p.root.position.y+=lift;
+ p.model.expressionManager?.setValue('blink',Math.max(0,1-Math.abs(p.time%4300-2150)/95));
+ p.model.update(dt)
+}
+function angles(){
+ if(!last||mode!==1)return [0,0];
+ if(heading==null){heading=last[0];if(anchor&&mode===1)level=limit(-.19-last[1],.75)}
+ const d=last[0]-heading;
+ return [Math.atan2(Math.sin(d),Math.cos(d)),limit(last[1],1.4)]
+}
+function place(x,y,auto=false){
  if(!person)return;
- person.at=last?.slice()||null;person.yaw=Math.atan((x-.5)*innerWidth/innerHeight*.77);
- person.pitch=Math.atan((.80-y)*.77)
+ const T=library.T;
+ if(!shadow)makeShadow(T);
+ if(real){if(!anchor)anchor=new T.Vector3();person.facing=real.facing||0;person.root.visible=shadow.visible=real.placed;return}
+ const [az,pitch]=angles();
+ if(!eye)eye=new T.Vector3(0,1.36,0);
+ const vf=mode===3 ? .77:1.11;
+ const a=az+Math.atan((x-.5)*vf*W/H);
+ const down=auto ? .45:-pitch+Math.atan((y-.5)*vf);
+ const distance=mode===3?3.6:auto?2.95:Math.max(1.05,Math.min(7,1.36/Math.tan(Math.max(.19,down))));
+ anchor=new T.Vector3(eye.x+Math.sin(a)*distance,0,eye.z-Math.cos(a)*distance);
+ person.facing=-a;orbit=0;zoom=1;flow=null;
+ level=mode===3?-.056:auto?limit(-.19-pitch,.75):Math.atan((y-.5)*vf)-Math.atan(1.36/distance)-pitch
+}
+// Match small high-contrast patches on the lower image. Back-project each match
+// onto the assumed floor and take the median horizontal translation.
+function groundFlow(data,n,m,t){
+ if(!eye||!person||real||mode!==1)return;
+ const [yaw,pitch]=angles(),w=n>>1,h=m>>1,luma=new Uint8Array(w*h);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+ const i=8*(y*n+x);luma[y*w+x]=(data[i]+2*data[i+1]+data[i+2])>>2
+ }
+ const old=flow;flow={luma,w,h,t,yaw,pitch};
+ if(!old||old.w!==w||old.h!==h||t-old.t>280||Math.abs(old.yaw-yaw)+Math.abs(old.pitch-pitch)>.085)return;
+ function floor(u,v,a,b){
+ let f=h/1.11,rx=(u-w/2)/f,ry=(v-h/2)/f;
+ let d=ry*Math.cos(b)-Math.sin(b);if(d<.19)return null;
+ let z=(Math.cos(b)+ry*Math.sin(b))*1.36/d,x=rx*1.36/d;
+ return [x*Math.cos(a)+z*Math.sin(a),x*Math.sin(a)-z*Math.cos(a)]
+ }
+ const estimates=[];
+ for(let y=Math.floor(h*.61);y<h-14;y+=Math.max(9,h>>4))for(let x=14;x<w-14;x+=Math.max(10,w>>3)){
+ const at=y*w+x,src=old.luma;
+ if(Math.abs(src[at-2]-src[at+2])+Math.abs(src[at-2*w]-src[at+2*w])<15)continue;
+ let best=1e8,second=1e8,bx=0,by=0;
+ for(let j=-9;j<=9;j++)for(let i=-8;i<=8;i++){
+ let err=0;
+ for(let r=-2;r<=2;r++)for(let k=-2;k<=2;k++)err+=Math.abs(src[at+r*w+k]-luma[at+(r+j)*w+i+k]);
+ if(err<best){second=best;best=err;bx=i;by=j}else if(err<second)second=err
+ }
+ if(best>345||best>=second*.9)continue;
+ const a=floor(x,y,old.yaw,old.pitch),b=floor(x+bx,y+by,yaw,pitch);
+ if(a&&b)estimates.push([a[0]-b[0],a[1]-b[1]])
+ }
+ if(estimates.length<5)return;
+ const mx=median(estimates.map(v=>v[0])),mz=median(estimates.map(v=>v[1]));
+ if(Math.hypot(mx,mz)<.014||Math.hypot(mx,mz)>.25)return;
+ if(estimates.filter(([x,z])=>Math.hypot(x-mx,z-mz)<.075).length<estimates.length*.55)return;
+ eye.x+=mx;eye.z+=mz
 }
 function showPerson(t){
- if((mode!==1&&mode!==3)||!person){layer.hidden=true;return}
+ if(real)return;
+ if((mode!==1&&mode!==3)||!person||!anchor||!eye){layer.hidden=true;return}
  const p=person;
- if(!p.at&&last)p.at=last.slice();
  if(layer.width!==W||layer.height!==H||lens.aspect!==W/H){
- renderer.setSize(W,H,false);lens.aspect=W/H;lens.updateProjectionMatrix()
+ renderer.setSize(W,H,false);lens.aspect=W/H
  }
  layer.hidden=false;
- const dt=Math.max(0,Math.min(.1,(t-p.time)/1000));p.time=t;
- const a=last&&p.at?last[0]-p.at[0]:0,b=last&&p.at?last[1]-p.at[1]:0;
- const rot=(screen.orientation?.angle||window.orientation||0)*Math.PI/180;
- const yaw=Math.atan2(Math.sin(a),Math.cos(a));
- lens.rotation.set(b*Math.cos(rot)-yaw*Math.sin(rot), -yaw*Math.cos(rot)-b*Math.sin(rot),0,'YXZ');
- lens.position.y=1;
- const distance=Math.max(3.6,1.35/lens.aspect);
- p.root.position.set(distance*Math.tan(p.yaw),1+distance*(Math.tan(p.pitch)-.231),-distance);
- p.root.rotation.y=-p.yaw+.055*Math.sin(t*.00091);
- if(p.chest)p.chest.rotation.x=.018*Math.sin(t*.002);
- if(p.head){p.head.rotation.y=.12*Math.sin(t*.00113);p.head.rotation.z=.045*Math.cos(t*.00078)}
- p.model.expressionManager?.setValue('blink',Math.max(0,1-Math.abs(t%4300-2150)/95));
- p.model.update(dt);renderer.render(scene,lens)
+ const dt=Math.min(.1,Math.max(0,(t-p.time)/1000));p.time=t;
+ const [a,b]=angles(),x=eye.x-anchor.x,z=eye.z-anchor.z;
+ lens.position.set(anchor.x+(x*Math.cos(orbit)+z*Math.sin(orbit))*zoom,mode===3?1.03:1.36,anchor.z+(z*Math.cos(orbit)-x*Math.sin(orbit))*zoom);
+ lens.rotation.set(b+level,-a+orbit,0,'YXZ');
+ lens.fov=mode===3?42:58;lens.updateProjectionMatrix();
+ act(p,dt);renderer.render(scene,lens)
 }
-
 function draw(t){
- requestAnimationFrame(draw);if(t-prev<(mode===1?45:35))return;prev=t;
+ requestAnimationFrame(draw);if(real||t-prev<(mode===1?40:33))return;prev=t;
  showPerson(t);
  g.clearRect(0,0,W,H);
  let lines=mode===1?camera(t):mode===2?demo(t):null,alpha=mode===1?opacity:horizontal?smooth((dy-.16)/.45):1;
@@ -707,26 +844,104 @@ function draw(t){
  g.fillStyle=shade;g.fillRect(lo,0,hi-lo,horizontal?W:H);g.restore()
 }
 requestAnimationFrame(draw);
+function fingers(){
+ const [a,b]=[...previewTouch.values()];
+ return b?Math.max(1,Math.hypot(b.x-a.x,b.y-a.y)):0
+}
 c.onpointerdown=e=>{
- if(mode===1){
- let x=e.clientX/innerWidth,y=e.clientY/innerHeight;
- if(person&&!track){place(x,y);return}
- target={x,y,until:performance.now()+2000};return}
- if(mode===2){drag=[e.clientX,e.clientY,dx,dy];c.setPointerCapture(e.pointerId)}
+ if(mode===2){drag=[e.clientX,e.clientY,dx,dy];c.setPointerCapture(e.pointerId);return}
+ if(mode!==1&&mode!==3||real)return;
+ c.setPointerCapture(e.pointerId);
+ previewTouch.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ gesture={x:e.clientX,y:e.clientY,orbit,zoom,level,gap:fingers(),drag:false}
 };
-c.onpointermove=e=>{if(drag){dx=limit(drag[2]+(drag[0]-e.clientX)*3/innerWidth);dy=Math.max(0,limit(drag[3]+(drag[1]-e.clientY)*2/innerHeight))}};
-c.onlostpointercapture=()=>drag=null;
+c.onpointermove=e=>{
+ if(drag){dx=limit(drag[2]+(drag[0]-e.clientX)*3/innerWidth);dy=Math.max(0,limit(drag[3]+(drag[1]-e.clientY)*2/innerHeight));return}
+ if(!gesture||!previewTouch.has(e.pointerId))return;
+ previewTouch.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ const a=e.clientX-gesture.x,b=e.clientY-gesture.y;
+ if(gesture.gap){zoom=Math.max(.24,Math.min(2.4,gesture.zoom*gesture.gap/Math.max(1,fingers())));gesture.drag=true}
+ else if(Math.hypot(a,b)>6||gesture.drag){
+ gesture.drag=true;orbit=gesture.orbit-a/innerWidth*4;level=limit(gesture.level+b/innerHeight*1.2,.94)
+ }
+};
+c.onpointerup=e=>{
+ if(gesture&&!gesture.drag&&mode===1){
+ const x=e.clientX/innerWidth,y=e.clientY/innerHeight;
+ if(track)target={x,y,until:performance.now()+2000};
+ else if(person)place(x,y)
+ }
+ gesture=null;previewTouch.delete(e.pointerId)
+};
+c.onlostpointercapture=e=>{drag=null;previewTouch.delete(e.pointerId);if(!previewTouch.size)gesture=null};
+$('#center').onclick=()=>{
+ if(real){real.placed=false;hint('床に円を合わせてタップ');return}
+ if(person){clearPose();place(.5,.8,true)}
+};
+const xrBtn=$('#xr');
+navigator.xr?.isSessionSupported('immersive-ar').then(ok=>xrBtn.hidden=!ok).catch(()=>{});
+xrBtn.onclick=async()=>{
+ if(real)return;
+ let session;
+ try{
+ session=await navigator.xr.requestSession('immersive-ar',{requiredFeatures:['hit-test','dom-overlay'],domOverlay:{root:$('#play')}});
+ const state=real={session,placed:false,facing:0};
+ session.addEventListener('end',()=>{
+ if(real!==state)return;
+ real=null;state.hit?.cancel();renderer?.setAnimationLoop(null);
+ if(renderer){renderer.xr.enabled=false;renderer.setSize(W,H,false)}
+ if(state.ring){scene.remove(state.ring);state.ring.geometry.dispose();state.ring.material.dispose()}
+ if(shadow)shadow.visible=true;
+ if(person)person.root.visible=true;
+ stop()
+ });
+ enter(1);hint('床に円を合わせてタップ');$('#audio').hidden=true;
+ const T=await import('three');
+ if(real!==state)return;
+ setupRenderer(T);
+ renderer.xr.enabled=true;renderer.xr.setReferenceSpaceType('local');
+ await renderer.xr.setSession(session);
+ const viewer=await session.requestReferenceSpace('viewer');
+ state.hit=await session.requestHitTestSource({space:viewer});
+ if(real!==state)return;
+ const ring=state.ring=new T.Mesh(new T.RingGeometry(.16,.178,48),new T.MeshBasicMaterial({color:0xffedbc,side:T.DoubleSide}));
+ ring.rotation.x=-Math.PI/2;ring.visible=false;scene.add(ring);
+ lens.position.set(0,0,0);lens.rotation.set(0,0,0);
+ session.addEventListener('select',()=>{
+ if(!ring.visible||state.placed)return;
+ anchor=ring.position.clone();state.placed=true;ring.visible=false;
+ const eyePos=renderer.xr.getCamera().position;state.facing=Math.atan2(eyePos.x-anchor.x,eyePos.z-anchor.z);
+ if(person)person.facing=state.facing;$('#tip').hidden=true
+ });
+ renderer.setAnimationLoop((t,frame)=>{
+ if(!frame||real!==state)return;
+ if(!state.placed){
+ const space=renderer.xr.getReferenceSpace(),viewerPose=frame.getViewerPose(space);
+ const pose=frame.getHitTestResults(state.hit).map(hit=>hit.getPose(space)).find(p=>p&&p.transform.matrix[5]>.9&&viewerPose&&p.transform.position.y<viewerPose.transform.position.y-.32);
+ ring.visible=!!pose;if(pose)ring.position.copy(pose.transform.position)
+ }
+ if(person&&shadow){
+ shadow.visible=person.root.visible=state.placed;
+ if(state.placed){const dt=Math.min(.1,Math.max(0,(t-person.time)/1000));person.time=t;act(person,dt);person.model.update(dt)}
+ }
+ renderer.render(scene,lens)
+ })
+ }catch(e){if(session)await session.end().catch(()=>{});$('#msg').textContent='空間ARを開始できません。通常のカメラをお試しください。'}
+};
+$('#play').addEventListener('beforexrselect',e=>{if(e.target.closest('button'))e.preventDefault()});
 $('#turn').onclick=()=>{horizontal=!horizontal;dx=dy=0;hint(horizontal?'上になぞって、目線を下げる':'上になぞって近づく');$('#turn').textContent=horizontal?'縦の隙間':'横の隙間'};
 function enter(m){
 
  if(person){person.at=null;person.yaw=person.pitch=0}
- $('#another').hidden=m!==3;$('#audio').hidden=m===3;document.body.classList.toggle('preview',m===3);mode=m;$('#home').hidden=true;$('#play').hidden=false;reset();target=null;horizontal=false;opacity=0;focused=false;
+ clearPose();$('#center').textContent=real?'置き直す':'正面に戻す';$('#center').hidden=m===2;$('#another').hidden=m!==3;$('#audio').hidden=m===3;document.body.classList.toggle('preview',m===3);mode=m;$('#home').hidden=true;$('#play').hidden=false;reset();target=null;horizontal=false;opacity=0;focused=false;
  $('#turn').hidden=m!==2;$('#turn').textContent='横の隙間';
  if(m===2)hint('上になぞって近づく・左右でのぞく');
- else if(m===3){encounter()}else{encounter(); $("#tip").hidden=true;addEventListener('deviceorientation',orient)}
+ else if(m===3){encounter();hint('左右になぞって回転・指を広げて接近')}else{encounter();hint('床をタップして配置・指を広げて接近');addEventListener('deviceorientation',orient)}
 }
 let attempt=0;
 function stop(){
+ if(real){real.session.end().catch(()=>{});return}
+ clearPose();
  document.body.classList.remove('preview');++serial;clearTimeout(encounterTimer);disposePerson();summary();
  attempt++;horizontal=false;sound=false;$("#audio").textContent="音 OFF";stream?.getTracks().forEach(t=>t.stop());v.srcObject=null;stream=null;mode=0;removeEventListener('deviceorientation',orient);last=null;reset();$('#home').hidden=false;$('#play').hidden=true;$('#start').disabled=false;ac?.suspend()
 }
@@ -744,10 +959,11 @@ $('#meet').onclick=()=>{stop();enter(3)};
 $('#another').onclick=()=>encounter();
 $('#credit').onclick=()=>$('#authors').showModal();
 $('#demo').onclick=()=>{stop();enter(2)};
-$('#exit').onclick=stop;addEventListener('pagehide',stop);document.addEventListener('visibilitychange',()=>{if(document.hidden&&stream)stop()});
+$('#exit').onclick=stop;addEventListener('pagehide',stop);document.addEventListener('visibilitychange',()=>{if(document.hidden&&stream&&!real)stop()});
 $('#audio').onclick=()=>{
  if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)();gain=ac.createGain();gain.gain.value=0;gain.connect(ac.destination);
  for(let f of [60,120,121.2,240]){let o=ac.createOscillator();o.frequency.value=f;o.connect(gain);o.start()}}
  sound=!sound;if(sound)ac.resume();$('#audio').textContent=sound?'音 ON':'音 OFF'
 };
 </script></html>
+
