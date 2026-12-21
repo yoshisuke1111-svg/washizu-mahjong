@@ -57,11 +57,12 @@ def step(r,dt,now):
    for j in range(n):
     spread=.045*(j/max(n-1,1))**.5
     ray=unit(vec(d,[cos(a)*cos(j*2.4),sin(j*2.4),sin(a)*cos(j*2.4)],spread))
-    r['balls'].append([p['p'][:],ray,i,p['kind'],now,n,ps[1-i]['p'][:]])
+    r['serial']=r.get('serial',0)+1
+    r['balls'].append([p['p'][:],ray,i,p['kind'],now,n,ps[1-i]['p'][:],r['serial']])
   if not m['c']:p['charge']=0
  live=[]
  for ball in r['balls']:
-  o,d,i,k,t,n,lock=ball;enemy=ps[1-i];ep=enemy['p']
+  o,d,i,k,t,n,lock,serial=ball;enemy=ps[1-i];ep=enemy['p']
   if now-t>3:continue
   if k in (1,2):
    goal=lock if k==1 else vec(ps[i]['p'],direction(ps[i]),30)
@@ -98,7 +99,7 @@ async def tick():
    dt=clip(now-r['last'],0,.09);r['last']=now;step(r,dt,now)
    if now-r['sent']<.045:continue
    r['sent']=now
-   msg=json.dumps(dict(ps=r['ps'],balls=[[b[0],b[3]] for b in r['balls']],events=r['events'],ready=r['solo'] or len(r['ws'])==2),separators=(',',':'))
+   msg=json.dumps(dict(ps=r['ps'],balls=[[b[0],b[3],b[7],b[2]] for b in r['balls']],events=r['events'],ready=r['solo'] or len(r['ws'])==2),separators=(',',':'))
    r['events']=[]
    for ws in list(r['ws'].values()):
     if not ws.closed:
@@ -132,3 +133,4 @@ async def health(req):return web.Response(text='ok')
 async def start(app):app['loop']=asyncio.create_task(tick())
 if __name__=='__main__':
  app=web.Application();app.on_startup.append(start);app.router.add_get('/',home);app.router.add_get('/ws',socket);app.router.add_get('/health',health);web.run_app(app,host='0.0.0.0',port=int(os.getenv('PORT','8088')))
+
