@@ -1,4 +1,4 @@
-import asyncio,math,os,json,secrets,time
+import random,asyncio,math,os,json,secrets,time
 from aiohttp import web
 from pathlib import Path
 from math import sin,cos,dist
@@ -159,32 +159,33 @@ def defeat(r,i,now):
  if not p['out']:return False
  r['ps'][1-i]['score']+=1;r['end']=now+3.6;r['balls']=[];p['shield']=False;p['charge']=0
  return True
-def hound_ray(d,yaw,j,n):
- # Stratify the volley across the upper hemisphere, with a low central lane.
- if n==1:
-  az,el=.40,.47
- else:
-  lane=j%8
-  az=(-.99,-.69,-.37,-.12,.12,.37,.69,.99)[lane]
-  el=(.28,.68,.91,-.05,.12,.81,.43,.23)[lane]
-  if n>8:
-   group=j//8
-   az+=.135*(2*((group*.618034+lane*.317)%1)-1)
-   if group:el=.035+.91*((group*.414214+lane*.728+el)%1)
- right=[cos(yaw),0,sin(yaw)]
- up=unit([-d[1]*right[2],d[0]*right[2]-d[2]*right[0],d[1]*right[0]])
- return unit(vec(vec(d,right,math.tan(az)),up,math.tan(el)/cos(az)))
+HOUND_RADIUS=.8
+def disk(radius):
+ # Uniform by area. Sample once at launch, never again during steering.
+ a=random.random()*math.tau;r=radius*math.sqrt(random.random())
+ return r*cos(a),r*sin(a)
 
-def guide(o,d,shooter,enemy,k,age,length,j,n,dt):
+def target_point(shooter,enemy,k,length,offset):
+ if k==1:
+  center=vec(enemy['p'],[0,-.59,0])
+  axis=unit(vec(center,shooter['p'],-1))
+ else:
+  axis=direction(shooter)
+  center=vec(shooter['p'],axis,length)
+ x,y,z=axis
+ right=unit([-z,0,x]) if abs(x)+abs(z)>1e-6 else [1,0,0]
+ up=[-y*right[2],x*right[2]-z*right[0],y*right[0]]
+ return vec(vec(center,right,offset[0]),up,offset[1])
+
+def guide(o,d,shooter,enemy,k,age,length,j,n,dt,offset=(0,0)):
  # Launch fan, bounded turn, then coast. No reacquisition after passing.
  f=age*23/length
- start=.29 if n==1 else .29+.17*((j*.618034+.31)%1)
- stop=start+.42
+ start=.16+.065*((j*.618034)%1)
+ stop=start+.64
  if not start<f<stop:return d
- goal=vec(enemy['p'],[0,-.43,0]) if k==1 else vec(shooter['p'],direction(shooter),length)
- if n>1:goal=vec(goal,[.31*cos(j*2.4),.34*sin(j*2.4),.19*sin(j)],(j/n)**.5)
+ goal=target_point(shooter,enemy,k,length,offset)
  wanted=unit(vec(goal,o,-1));dp=sum(x*y for x,y in zip(wanted,d))
- if dp<-.49:return d
+ if dp<0:return d
  strength=clip((f-start)/.14,0,1)*clip((stop-f)/.09,0,1)
  return unit(vec(d,vec(wanted,d,-1),min(.94,strength*min(1.1,680*dt/length))))
 def player(i):
@@ -192,7 +193,7 @@ def player(i):
 def reset(r):
  for i,p in enumerate(r['ps']):
   score=p['score'];p.update(player(i));p['score']=score
- r.update(geo=walls[:],dirty=True,balls=[],end=0,events=[],inputs=[{},{}],cd=[0,0])
+ r.update(botWait=7.,botAim=None,geo=walls[:],dirty=True,balls=[],end=0,events=[],inputs=[{},{}],cd=[0,0])
 def lattice(frame,p,validate_only=False):
  try:
   center,basis,side,gap,f,edge=frame
@@ -216,6 +217,50 @@ def nearby(r,o,delta):
   r['bins'][key]=[(i,w) for i,w in enumerate(r['geo']) if abs(x-w[0])<=w[3]*.5+4 and abs(z-w[2])<=w[5]*.5+4]
  return r['bins'][key]
 
+def fire_grid(r,i,grid,now,aim=None):
+ ps=r['ps'];p=ps[i];a=p['a']
+ starts,edge=grid;n=len(starts);d=direction(p)
+ r['sent']=0
+ k=p['kind'];length=max(2.,dist(p['p'],ps[1-i]['p']))
+ if aim is None:aim=vec(p['p'],d,length)
+ for j,start in enumerate(starts):
+  angle=j*2.4
+  if k in (1,2):
+   lateral=.29*cos(angle) if n>1 else .19
+   lift=.23+.21*sin(angle)
+  else:
+   spread=(.024 if k==0 else .062)*(j/max(n-1,1))**.5
+   lateral=spread*cos(angle);lift=spread*sin(angle)
+  ray=unit(vec(unit(vec(aim,start,-1)),[cos(a)*lateral,lift,sin(a)*lateral]))
+  r['serial']=r.get('serial',0)+1
+  size=edge*(.59 if k==3 else .43)
+  path=vec(start,p['p'],-1)
+  stop=min((hit(p['p'],path,w,size) for _,w in nearby(r,p['p'],path)),default=2)
+  if stop<=1:start=vec(p['p'],path,stop)
+  offset=disk(HOUND_RADIUS) if k in (1,2) and n>1 else (0,0)
+  r['balls'].append([start,ray,i,k,now,n,length,r['serial'],j,size,offset])
+
+def practice(r,dt,now):
+ user,bot=r['ps']
+ delta=vec(user['p'],bot['p'],-1)
+ a=bot['a']=math.atan2(delta[0],-delta[2])
+ if all(side+'前腕' in bot['lost'] for side in ('左','右')):
+  bot.update(cluster=None,charge=0);return
+ r['botWait']-=dt
+ if r['botWait']>1.35:return
+ if r['botAim'] is None:
+  r['botAim']=vec(user['p'],[random.uniform(-.24,.24),random.uniform(-.65,-.47),0])
+ if r['botWait']>0 or not bot['cluster']:
+  side=-1 if '右前腕' in bot['lost'] else 1
+  o=vec(bot['p'],[cos(a)*.4*side+.29*sin(a),-.12,sin(a)*.4*side-.29*cos(a)])
+  bot['charge']=max(.01,1.35-r['botWait'])
+  bot['cluster']=[o,[[cos(a),0,sin(a)],[0,1,0],[sin(a),0,-cos(a)]],1,0,1,.0861]
+  return
+ # Fire from the visible cube at the point picked before the wind-up.
+ fire_grid(r,1,([bot['cluster'][0]],.0861),now,r['botAim'])
+ bot.update(cluster=None,charge=0)
+ r.update(botWait=random.uniform(6.,10.),botAim=None)
+
 def step(r,dt,now):
  ps=r['ps']
  if r.get('settling'):settle(r)
@@ -231,6 +276,9 @@ def step(r,dt,now):
   p['reserve']=max(0,p['reserve']-dt*p['leak'])
   if not p['reserve']:p['out']='トリオン漏出過多'
   if defeat(r,i,now):return
+  if i==1 and r['solo']:
+   practice(r,dt,now)
+   continue
   m=r['inputs'][i]
   if not m:continue
   a=p['a']=m['a'];p['b']=m['b'];p['kind']=m['k'];p['hand']=m['h']
@@ -248,31 +296,14 @@ def step(r,dt,now):
   grid=lattice(m.get('frame'),p) if m.pop('fire',False) and p.get('armed') and not m['c'] else None
   if grid and now>r['cd'][i] and p['kind']!=4:
    r['cd'][i]=now+.52
-   starts,edge=grid;n=len(starts);d=direction(p)
-   r['sent']=0
-   k=p['kind'];length=max(2.,dist(p['p'],ps[1-i]['p']))
-   aim=vec(p['p'],d,length)
-   for j,start in enumerate(starts):
-    angle=j*2.4
-    if k in (1,2):
-     ray=hound_ray(unit(vec(aim,start,-1)),a,j,n)
-    else:
-     spread=(.024 if k==0 else .062)*(j/max(n-1,1))**.5
-     lateral=spread*cos(angle);lift=spread*sin(angle)
-     ray=unit(vec(unit(vec(aim,start,-1)),[cos(a)*lateral,lift,sin(a)*lateral]))
-    r['serial']=r.get('serial',0)+1
-    size=edge*(.59 if k==3 else .43)
-    path=vec(start,p['p'],-1)
-    stop=min((hit(p['p'],path,w,size) for _,w in nearby(r,p['p'],path)),default=2)
-    if stop<=1:start=vec(p['p'],path,stop)
-    r['balls'].append([start,ray,i,k,now,n,length,r['serial'],j,size])
+   fire_grid(r,i,grid,now)
   if not m['c']:p['charge']=0;p['armed']=False
  live=[]
  for ball in r['balls']:
-  o,d,i,k,t,n,length,serial,j,size=ball;enemy=ps[1-i]
+  o,d,i,k,t,n,length,serial,j,size,*extra=ball;enemy=ps[1-i]
   if t==now:live.append(ball);continue
   if now-t>3:continue
-  if k in (1,2):d[:]=guide(o,d,ps[i],enemy,k,now-t,length,j,n,dt)
+  if k in (1,2):d[:]=guide(o,d,ps[i],enemy,k,now-t,length,j,n,dt,*extra)
   delta=[x*dt*[32,23,23,17][k] for x in d]
   wall,target=2,-1
   for idx,w in nearby(r,o,delta):
