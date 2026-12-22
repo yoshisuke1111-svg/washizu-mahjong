@@ -31,7 +31,7 @@ function screen(q){return [W/2+F*q[0]/q[2],H/2-F*q[1]/q[2]]}
 function poly(pts,color,line,glow=0){let out=[],z=0;for(let i=0;i<pts.length;i++){let p=pts[i],q=pts[(i+1)%pts.length];if(p[2]>.035)out.push(p);if((p[2]>.035)!=(q[2]>.035))out.push(add(p,sub(q,p),(.035-p[2])/(q[2]-p[2])))}
 if(out.length<3)return;let s=out.map(screen);if([0,1].some(j=>s.every(p=>p[j]<0)||s.every(p=>p[j]>(j?H:W))))return;z=out.reduce((t,p)=>t+p[2],0)/out.length;queue.push([z,()=>{c.beginPath();s.forEach(p=>c.lineTo(...p));c.closePath();c.fillStyle=color;c.fill();if(line){c.shadowBlur=glow;c.shadowColor=line;c.strokeStyle=line;c.lineWidth=glow?2:1;c.stroke();c.shadowBlur=0}}])}
 const faces=[[0,2,6,4],[1,3,7,5],[0,1,5,4],[2,3,7,6],[0,1,3,2],[4,5,7,6]]
-function box(p,d,pal,light=false){let pts=Array.from({length:8},(_,i)=>view(p.map((x,j)=>x+d[j]*((i>>j&1)-.5))));faces.forEach((f,i)=>{let j=i>>1;if((eye[j]-p[j])*(i%2?1:-1)>d[j]/2)poly(f.map(k=>pts[k]),pal[j],light?'#fff':'#29395340',light?7:0)})}
+function box(p,d,pal,light=false){let pts=Array.from({length:8},(_,i)=>view(p.map((x,j)=>x+d[j]*((i>>j&1)-.5))));faces.forEach((f,i)=>{let j=i>>1;if((eye[j]-p[j])*(i%2?1:-1)>d[j]/2)poly(f.map(k=>pts[k]),pal[j],light?'#fff':pal[j],light?7:0)})}
 function rod(p,q,r,color,bias=0){let u=view(p),v=view(q);if(Math.min(u[2],v[2])<.04)return;let z=(u[2]+v[2])/2;queue.push([z-bias,()=>{c.beginPath();c.moveTo(...screen(u));c.lineTo(...screen(v));c.lineCap='round';c.lineWidth=Math.max(.7,r*F/z);c.strokeStyle=color;c.stroke()}])}
 function glow(p,r,col){let v=view(p);if(v[2]<.06)return;let [x,y]=screen(v),s=F*r/v[2];queue.push([v[2],()=>{let g=c.createRadialGradient(x,y,0,x,y,s);g.addColorStop(0,'white');g.addColorStop(.22,col);g.addColorStop(1,'transparent');c.fillStyle=g;c.fillRect(x-s,y-s,s*2,s*2)}])}
 function flush(){queue.sort((p,q)=>q[0]-p[0]);for(let e of queue)e[1]();queue=[]}
@@ -52,7 +52,7 @@ function field(t){
  let pal=rim?navy:building?['#647689','#fff1da','#c4c7c8']:stone
  box([x,y,z],[w,h,d],pal)
  if(h<.48||w<.15||d<.15)continue
- if(h===6&&y===3||Math.abs(y-h*.5)<.001&&h>1){
+ if([1.2,2,2.7,4,6].some(H0=>Math.abs(y+h*.5-H0)<.0001)){
  box([x,y+h*.5-.17,z],[w+.003,.115,d+.003],navy)
  box([x,y+h*.5-.26,z],[w+.006,.038,d+.006],gold)}
  if(building&&h===4&&w===4.6){
@@ -159,7 +159,7 @@ function receive(m,now){
  let next=new Map()
  for(let [p,k,num,owner] of m.balls){
  if(num==null)num=next.size;let prev=traces.get(num),start=prev?lerp(prev.start,prev.p,cl((now-prev.t)/prev.dt,0,1)):m.ps[owner]?.p||p
- let path=prev?[prev.p,...prev.path].slice(0,k===1||k===2?14:4):[start]
+ let path=prev?[prev.start,...prev.path].slice(0,k===1||k===2?14:4):[start]
  next.set(num,{p,k,start,path,t:now,dt:interval,owner})
  }
  traces=next
@@ -178,10 +178,10 @@ function bolt(points,k,power=1){
  patch([add(u,n,r),add(v,n,s),add(v,n,-s),add(u,n,-r)],f>1?col+'42':f>.5?col:'#ffffff')}
  c.restore()}])
  }
- queue.push([head[2]-.01,()=>{
+ queue.push([Math.min(head[2],vs[1]?.[2]>.08?vs[1][2]:head[2])-.02,()=>{
  c.save();c.translate(x,y);let r=size*(k===3?3.6:3),g=c.createRadialGradient(0,0,0,0,0,r)
  g.addColorStop(0,'#ffffff');g.addColorStop(.23,col);g.addColorStop(1,col+'00');c.fillStyle=g;c.fillRect(-r,-r,2*r,2*r)
- let theta=vs.length>1&&vs[1][2]>.06?Math.atan2(y-screen(vs[1])[1],x-screen(vs[1])[0]):0
+ let prev=vs.find((v,i)=>i>0&&v[2]>.08&&hypot(...sub(screen(v),[x,y]))>1);let theta=prev?Math.atan2(y-screen(prev)[1],x-screen(prev)[0]):0
  c.rotate(theta)
  if(k===3){
  let hot=c.createRadialGradient(-size*.23,-size*.32,0,0,0,size*1.22)
