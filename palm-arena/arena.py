@@ -27,8 +27,82 @@ def hit(o,d,w,r=.04):
    lo=max(lo,min(a,b));hi=min(hi,max(a,b))
    if lo>hi:return 2
  return lo
+# Player-local coordinates, metres from ground. Shared with renderer.
+parts={'頭':[0,1.66,0,.31,.32,.31],'胸':[0,1.30,0,.49,.4,.31],'腹':[0,.95,0,.43,.3,.28]}
+cores={'伝達脳':[0,1.69,0,.19,.17,.19],'供給機関':[0,1.285,0,.155,.145,.15]}
+for sign,name in [(-1,'左'),(1,'右')]:
+ for part,x,y,z,w,h,d in [('上腕',.32,1.32,0,.15,.36,.19),('前腕',.353,1.025,-.065,.14,.29,.18),('腿',.133,.62,0,.194,.36,.23),('すね',.143,.22,-.025,.17,.44,.24)]:
+  parts[name+part]=[sign*x,y,z,w,h,d]
+def local(p,v):
+ a=p['a'];x,y,z=v
+ return [cos(a)*x+sin(a)*z,y,-sin(a)*x+cos(a)*z]
+def offset(p):return [p['p'][0],0,p['p'][2]]
+def world(p,v):
+ a=p['a'];x,y,z=v
+ return vec(offset(p),[cos(a)*x-sin(a)*z,y,sin(a)*x+cos(a)*z])
+def contact(p,o,d):
+ start=local(p,vec(o,offset(p),-1));ray=local(p,d)
+ t,name=min((hit(start,ray,w,0),key) for key,w in parts.items() if key not in p['lost'])
+ return t,name,vec(start,ray,t),ray
+def screen(p,o,d):
+ if not p['shield']:return 2
+ normal=direction(p);center=vec(p['p'],normal,.83)
+ dot=lambda a,b:sum(x*y for x,y in zip(a,b))
+ denom=dot(d,normal)
+ if denom<-.00001:
+  s=dot(vec(center,o,-1),normal)/denom
+  if 0<=s<=1:
+   diff=vec(vec(o,d,s),center,-1);x=abs(dot(diff,[cos(p['a']),0,sin(p['a'])]));y=math.sqrt(max(0,dot(diff,diff)-x*x))
+   if max(y,.866025*x+y*.5)<=1.04:return s
+ return 2
+def wound(p,key,q,rate):
+ p['hits']+=1;p['last']=key
+ p['holes']=(p['holes']+[[key,[round(x,4) for x in q],rate,5.]])[-32:]
+def pierce(p,key,q,ray,k,n):
+ depth=(.46 if k==0 else .215)/n**.12
+ path=[x*depth for x in unit(ray)]
+ wound(p,key,q,(5 if k==0 else 3)/n**.38)
+ for name,w in cores.items():
+  if hit(q,path,w,0)<=1:p['out']=name+'破壊'
+def blast(p,pos,radius,d):
+ start=vec(pos,unit(d),-.045)
+ origin=local(p,vec(start,offset(p),-1))
+ def exposed(w):
+  near=[clip(origin[j],w[j]-w[j+3]/2,w[j]+w[j+3]/2) for j in range(3)]
+  path=vec(world(p,near),start,-1)
+  if dist(origin,near)>radius or screen(p,start,path)<=1 or any(hit(start,path,w,0)<=1 for w in walls):return 99,near
+  return dist(origin,near),near
+ for name,w in cores.items():
+  if exposed(w)[0]<radius*.088:p['out']=name+'破壊'
+ injuries=[]
+ for name,w in parts.items():
+  if name in p['lost']:continue
+  gap,q=exposed(w)
+  if gap>radius:continue
+  if len(name)>1 and gap<radius*.116:
+   for part in [name,{'上腕':name[0]+'前腕','腿':name[0]+'すね'}.get(name[1:])]:
+    if part and part not in p['lost']:p['lost'].append(part)
+   wound(p,name,q,9.)
+  else:injuries.append((gap,name,q))
+ for gap,name,q in sorted(injuries)[:3]:wound(p,name,q,5*(1-gap/radius))
+ if p['lost']:p['last']=p['lost'][-1]+'欠損'
+def defeat(r,i,now):
+ p=r['ps'][i]
+ if not p['out']:return False
+ r['ps'][1-i]['score']+=1;r['end']=now+3.6;r['balls']=[];p['shield']=False;p['charge']=0
+ return True
+def guide(o,d,shooter,enemy,k,age,length,j,n,dt):
+ # Launch fan, bounded turn, then coast. No reacquisition after passing.
+ f=age*23/length
+ if not .16<f<.84:return d
+ goal=vec(enemy['p'],[0,-.43,0]) if k==1 else vec(shooter['p'],direction(shooter),length)
+ if n>1:goal=vec(goal,[.31*cos(j*2.4),.34*sin(j*2.4),.19*sin(j)],(j/n)**.5)
+ wanted=unit(vec(goal,o,-1));dp=sum(x*y for x,y in zip(wanted,d))
+ if dp<-.1:return d
+ strength=clip((f-.16)/.20,0,1)*clip((.84-f)/.12,0,1)
+ return unit(vec(d,vec(wanted,d,-1),min(.94,strength*min(1.1,680*dt/length))))
 def player(i):
- return dict(p=[0,1.52,13 if not i else -13],a=math.pi*i,b=0,hp=100,score=0,kind=0,hand=[],charge=0,shield=False)
+ return dict(p=[0,1.52,13 if not i else -13],a=math.pi*i,b=0,reserve=1.,leak=0.,holes=[],lost=[],hits=0,last="",out="",score=0,kind=0,hand=[],charge=0,shield=False)
 def reset(r):
  for i,p in enumerate(r['ps']):
   score=p['score'];p.update(player(i));p['score']=score
@@ -40,12 +114,17 @@ def step(r,dt,now):
   return
  if not r['solo'] and len(r['ws'])<2:return
  if r['solo']:
-  ps[1]['p'][0]=1.25*sin(now*.65)
+  ps[1]['p'][0]=0 if r['inputs'][0].get('still') else 1.25*sin(now*.65)
  for i,p in enumerate(ps):
+  for h in p['holes']:h[3]=max(0,h[3]-dt)
+  p['leak']=sum(h[2] for h in p['holes'] if h[3]>0)/100
+  p['reserve']=max(0,p['reserve']-dt*p['leak'])
+  if not p['reserve']:p['out']='トリオン漏出過多'
+  if defeat(r,i,now):return
   m=r['inputs'][i]
   if not m:continue
   a=p['a']=m['a'];p['b']=m['b'];p['kind']=m['k'];p['hand']=m['h']
-  u,v=m['u'],m['v'];speed=dt*5/max(1,math.hypot(u,v))
+  u,v=m['u'],m['v'];speed=dt*5*(.42**sum(x.endswith('すね') for x in p['lost']))/max(1,math.hypot(u,v))
   for axis,offset in [(0,cos(a)*u+sin(a)*v),(2,sin(a)*u-cos(a)*v)]:
    q=p['p'][:];q[axis]+=offset*speed
    if all(hit(q,[0]*3,w,.36)>1 for w in walls[1:]):p['p']=q
@@ -54,43 +133,37 @@ def step(r,dt,now):
   if m.pop('fire',False) and now>r['cd'][i] and p['kind']!=4:
    r['cd'][i]=now+.52
    n=min(32,4**int(p['charge']/2));d=direction(p)
+   k=p['kind'];length=max(2.,dist(p['p'],ps[1-i]['p']))
    for j in range(n):
-    spread=.045*(j/max(n-1,1))**.5
-    ray=unit(vec(d,[cos(a)*cos(j*2.4),sin(j*2.4),sin(a)*cos(j*2.4)],spread))
+    angle=j*2.4
+    if k in (1,2):
+     lateral=.29*cos(angle) if n>1 else .19
+     lift=.23+.21*sin(angle)
+    else:
+     spread=(.024 if k==0 else .062)*(j/max(n-1,1))**.5
+     lateral=spread*cos(angle);lift=spread*sin(angle)
+    ray=unit(vec(d,[cos(a)*lateral,lift,sin(a)*lateral]))
     r['serial']=r.get('serial',0)+1
-    r['balls'].append([p['p'][:],ray,i,p['kind'],now,n,ps[1-i]['p'][:],r['serial']])
+    r['balls'].append([p['p'][:],ray,i,k,now,n,length,r['serial'],j])
   if not m['c']:p['charge']=0
  live=[]
  for ball in r['balls']:
-  o,d,i,k,t,n,lock,serial=ball;enemy=ps[1-i];ep=enemy['p']
+  o,d,i,k,t,n,length,serial,j=ball;enemy=ps[1-i]
   if now-t>3:continue
-  if k in (1,2):
-   goal=lock if k==1 else vec(ps[i]['p'],direction(ps[i]),30)
-   d[:]=unit(vec(d,unit(vec(goal,o,-1)),dt*8))
-  delta=[x*dt*(18 if k==3 else 27) for x in d]
-  wall=min(hit(o,delta,w) for w in walls)
-  body=hit(o,delta,[ep[0],.91,ep[2],.74,1.82,.74])
-  shield=2
-  if enemy['shield']:
-   normal=direction(enemy);center=vec(ep,normal,.83)
-   dot=lambda a,b:sum(x*y for x,y in zip(a,b))
-   denom=dot(delta,normal)
-   if denom<-.00001:
-    s=dot(vec(center,o,-1),normal)/denom
-    if 0<=s<=1:
-     diff=vec(vec(o,delta,s),center,-1);x=abs(dot(diff,[cos(enemy['a']),0,sin(enemy['a'])]));y=math.sqrt(max(0,dot(diff,diff)-x*x))
-     if max(y,.866025*x+y*.5)<=1.04:shield=s
+  if k in (1,2):d[:]=guide(o,d,ps[i],enemy,k,now-t,length,j,n,dt)
+  delta=[x*dt*[32,23,23,17][k] for x in d]
+  wall=min(hit(o,delta,w,.04 if k==3 else .008) for w in walls)
+  body,name,q,ray=contact(enemy,o,delta)
+  shield=screen(enemy,o,delta)
   at=min(wall,body,shield)
   if at>1:o[:]=vec(o,delta);live.append(ball);continue
   pos=vec(o,delta,at);blocked=shield==at
-  if len(r['events'])<24:r['events'].append([pos,4 if blocked else k])
-  damage=[26,21,23,36][k] if body==at and body<wall else 0
-  if not damage and k==3 and dist(pos,ep)<3.4:
-   back=vec(pos,d,-.08);path=vec(ep,back,-1)
-   if all(hit(back,path,w,0)>1 for w in walls):damage=30*(1-dist(pos,ep)/3.4)
-  if not blocked:enemy['hp']=max(0,enemy['hp']-damage/n)
-  if enemy['hp']<=0:
-   ps[i]['score']+=1;r['end']=now+2.6;r['balls']=[];return
+  radius=3.6/n**.32 if k==3 else 0
+  if len(r['events'])<32:r['events'].append([pos,4 if blocked else k,radius])
+  if blocked:continue
+  if k==3:blast(enemy,pos,radius,d)
+  elif body<wall:pierce(enemy,name,q,ray,k,n)
+  if defeat(r,1-i,now):return
  r['balls']=live
 async def tick():
  while True:
@@ -116,13 +189,13 @@ async def socket(req):
   await ws.send_json(dict(error='部屋が存在しないか満員です'));await ws.close();return ws
  r=rooms[code];i=int(0 in r['ws']);r['ws'][i]=ws
  try:
-  await ws.send_json(dict(code=code,id=i,walls=walls,solo=solo))
+  await ws.send_json(dict(code=code,id=i,parts=parts,walls=walls,solo=solo))
   async for msg in ws:
    if msg.type!=web.WSMsgType.TEXT:break
    o=json.loads(msg.data);h=o.get('h',[])
    if not isinstance(h,list) or len(h) not in (0,63) or any(type(x) not in (int,float) or not math.isfinite(x) or abs(x)>2 for x in h):continue
    if any(type(o.get(x)) not in (float,int) or not math.isfinite(o[x]) for x in ['a','b','u','v','k']):continue
-   r['inputs'][i]=dict(a=o['a']%math.tau,b=clip(o['b'],-1.35,1.35),u=clip(o['u'],-1,1),v=clip(o['v'],-1,1),k=clip(int(o['k']),0,4),h=h,c=bool(o.get('c')),fire=bool(o.get('fire') or r['inputs'][i].get('fire')))
+   r['inputs'][i]=dict(a=o['a']%math.tau,b=clip(o['b'],-1.35,1.35),u=clip(o['u'],-1,1),v=clip(o['v'],-1,1),k=clip(int(o['k']),0,4),h=h,still=bool(o.get('still')),c=bool(o.get('c')),fire=bool(o.get('fire') or r['inputs'][i].get('fire')))
  except (ValueError,TypeError,AttributeError,ConnectionError):pass
  finally:
   r['ws'].pop(i,None);reset(r)
