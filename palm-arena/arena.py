@@ -159,15 +159,33 @@ def defeat(r,i,now):
  if not p['out']:return False
  r['ps'][1-i]['score']+=1;r['end']=now+3.6;r['balls']=[];p['shield']=False;p['charge']=0
  return True
+def hound_ray(d,yaw,j,n):
+ # Stratify the volley across the upper hemisphere, with a low central lane.
+ if n==1:
+  az,el=.40,.47
+ else:
+  lane=j%8
+  az=(-.99,-.69,-.37,-.12,.12,.37,.69,.99)[lane]
+  el=(.28,.68,.91,-.05,.12,.81,.43,.23)[lane]
+  if n>8:
+   group=j//8
+   az+=.135*(2*((group*.618034+lane*.317)%1)-1)
+   if group:el=.035+.91*((group*.414214+lane*.728+el)%1)
+ right=[cos(yaw),0,sin(yaw)]
+ up=unit([-d[1]*right[2],d[0]*right[2]-d[2]*right[0],d[1]*right[0]])
+ return unit(vec(vec(d,right,math.tan(az)),up,math.tan(el)/cos(az)))
+
 def guide(o,d,shooter,enemy,k,age,length,j,n,dt):
  # Launch fan, bounded turn, then coast. No reacquisition after passing.
  f=age*23/length
- if not .16<f<.84:return d
+ start=.29 if n==1 else .29+.17*((j*.618034+.31)%1)
+ stop=start+.42
+ if not start<f<stop:return d
  goal=vec(enemy['p'],[0,-.43,0]) if k==1 else vec(shooter['p'],direction(shooter),length)
  if n>1:goal=vec(goal,[.31*cos(j*2.4),.34*sin(j*2.4),.19*sin(j)],(j/n)**.5)
  wanted=unit(vec(goal,o,-1));dp=sum(x*y for x,y in zip(wanted,d))
- if dp<-.1:return d
- strength=clip((f-.16)/.20,0,1)*clip((.84-f)/.12,0,1)
+ if dp<-.49:return d
+ strength=clip((f-start)/.14,0,1)*clip((stop-f)/.09,0,1)
  return unit(vec(d,vec(wanted,d,-1),min(.94,strength*min(1.1,680*dt/length))))
 def player(i):
  return dict(p=[0,1.52,13 if not i else -13],a=math.pi*i,b=0,reserve=1.,leak=0.,holes=[],lost=[],hits=0,last="",out="",score=0,kind=0,hand=[],cluster=None,armed=False,charge=0,shield=False)
@@ -237,12 +255,11 @@ def step(r,dt,now):
    for j,start in enumerate(starts):
     angle=j*2.4
     if k in (1,2):
-     lateral=.29*cos(angle) if n>1 else .19
-     lift=.23+.21*sin(angle)
+     ray=hound_ray(unit(vec(aim,start,-1)),a,j,n)
     else:
      spread=(.024 if k==0 else .062)*(j/max(n-1,1))**.5
      lateral=spread*cos(angle);lift=spread*sin(angle)
-    ray=unit(vec(unit(vec(aim,start,-1)),[cos(a)*lateral,lift,sin(a)*lateral]))
+     ray=unit(vec(unit(vec(aim,start,-1)),[cos(a)*lateral,lift,sin(a)*lateral]))
     r['serial']=r.get('serial',0)+1
     size=edge*(.59 if k==3 else .43)
     path=vec(start,p['p'],-1)
