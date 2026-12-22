@@ -46,6 +46,18 @@ function field(t){
  for(let r of [3,3.1,7])for(let j=0;j<56;j++){let p=j*PI/28,q=p+PI/29;rod([r*cos(p),.01,r*sin(p)],[r*cos(q),.01,r*sin(q)],.026,'#6ccddaa0')}
  flush()
  for(let i=-16;i<=16;i+=4)for(let j=-20;j<20;j+=4)if((i===0||Math.abs(i)===12)&&j%8===0)box([i,.006,j],[.06,.01,2],gold)
+ // Project the initial white flash onto the ground plane before drawing cover.
+ for(let blast of effects.slice(-16)){
+ if(blast.k!==3||t<blast.t||t-blast.t>490)continue
+ let [x,y,z]=blast.p,R=blast.radius*1.92,fade=(1-(t-blast.t)/490)**2
+ if(y>=R)continue
+ let footprint=Math.sqrt(R*R-y*y)
+ for(let j=1;j<=7;j++){
+ let r=footprint*j/7
+ poly(Array.from({length:24},(_,k)=>view([x+r*sin(k*PI/12),.013,z+r*cos(k*PI/12)])),'rgba(222,255,253,'+(.21*fade*(1-y/R)*(1-j/8))+')')
+ }
+ }
+ flush()
  let cover=walls.length?walls.slice(1):[[-5,1.35,7,4,2.7,2],[5,1.35,7,4,2.7,2],[-3,1,0,2,2,4],[3,1,0,2,2,4]]
  for(const [x,y,z,w,h,d] of cover){
  let rim=Math.abs(x)>=15.75||Math.abs(z)>=19.75,building=Math.abs(x)>8&&Math.abs(z)>6&&Math.abs(z)<12
@@ -63,18 +75,44 @@ function field(t){
  }
 }
 let pauseUntil=0,clock=0,trail=[],kick=-1000,aim=[0,0],flash=0,damage=0
+const cross3=([x,y,z],[a,b,c])=>[y*c-z*b,z*a-x*c,x*b-y*a]
+function palmAxes(h){
+ if(h?.length!==63)return null
+ let p=i=>h.slice(3*i,3*i+3),x=sub(p(17),p(5)),y=sub(lerp(p(9),p(13),.35),p(0)),z=cross3(x,y)
+ if(hypot(...x)<.015||hypot(...z)<.00045)return null
+ x=unit(x);z=unit(z)
+ return [x,cross3(z,x),z]
+}
+let lastPalm=null
 function volley(center,n,ax,age,own){
  let side=2**n,t=clock*.001,origin=view(center)
  if(origin[2]<.06)return
- let yaw=.58+.38*sin(t*.68),pitch=.44+.18*cos(t*.84)
- let rot=axes(yaw,pitch).map(e=>[e[0],e[1],-e[2]])
- let basis=rot.map(e=>from([0,0,0],ax,e))
- let span=own?Math.min(.105*Math.max(1,n),.72*origin[2]*Math.min(W,H)/F):.18*Math.max(1,n)
+ let palm=null
+ if(state){
+ palm=palmAxes(own?shownHand:state.ps[1-id].hand)
+ if(own){if(palm&&grip<1)lastPalm=palm;palm=lastPalm||palm}
+ }
+ let base=palm?palm.map(v=>from([0,0,0],ax,v)):ax
+ let rot=axes(state?.ready ? .55:.58+.38*sin(t*.68),state?.ready ? .38:.44+.18*cos(t*.84))
+ let basis=rot.map(([x,y,z])=>from([0,0,0],base,[x,y,-z]))
+ let span=Math.min(.105*Math.max(1,n),.72*origin[2]*Math.min(W,H)/F)
  let gap=n?span/side:0,edge=.0861/side**.82
  let f=n?1-.32*(1-cl((age-2*n)/.42,0,1))**3:1
  if(own&&state)source=[center,basis,side,gap,f,edge]
+ drawCluster(center,basis,side,gap,f,edge)
+}
+function drawCluster(center,basis,side,gap,f,edge){
+ let n=Math.log2(side),span=n?side*gap:.105
  let pivot=sub(eye,center)
- glow(add(center,ax[2],span*.65),span*1.24,'#9af9ff66')
+ let illumination=basis.map(v=>dot(v,unit([-.44,.84,.31])))
+ let shades=illumination.map((l,j)=>{
+ let value=cl(.48+.48*l*Math.sign(dot(pivot,basis[j])),0,1)
+ return [0,1,2,3,4,5,6,7].map(d=>{
+ let shadow=d*.075
+ return 'rgb('+Math.round(152+103*value-58*shadow)+','+Math.round(221+34*value-45*shadow)+',255)'
+ })
+ })
+ glow(add(center,forward,span*.65),span*1.24,'#9af9ff66')
  for(let i=0;i<side**3;i++){
  let ix=[i%side,Math.floor(i/side)%side,Math.floor(i/side**2)]
  let offsets=ix.map(k=>(k-(side-1)/2-(k%2-.5)*(1-f))*gap)
@@ -83,7 +121,8 @@ function volley(center,n,ax,age,own){
  for(let j=0;j<3;j++){
  let sign=dot(pivot,basis[j])-offsets[j];if(Math.abs(sign)<edge/2)continue
  let face=faces[j*2+Number(sign>0)]
- poly(face.map(k=>vertices[k]),['#b9edf9','#ffffff','#e5ffff'][j],n<3?'#ffffff':null,n<2?7:0)
+ let layer=n?cl(Math.floor(4+5*dot(sub(o,center),forward)/span),0,7):0
+ poly(face.map(k=>vertices[k]),shades[j][layer],n<3?'#ffffffdc':null,n<2?4:0)
  }
  }
 }
@@ -180,7 +219,10 @@ function bolt(points,k,radius=.035){
  g.addColorStop(0,'#eafff9');g.addColorStop(.24,col+'88');g.addColorStop(1,col+'00')
  c.fillStyle=g;c.fillRect(x-3*r,y-3*r,6*r,6*r)
  }else{c.fillStyle=col+'4a';c.beginPath();c.arc(x,y,1.6*r,0,7);c.fill()}
- c.fillStyle='#fff';c.beginPath();c.arc(x,y,r,0,7);c.fill()
+ c.fillStyle='#fff'
+ if(k===3&&r>3){let core=c.createRadialGradient(x-r*.28,y-r*.32,0,x,y,r)
+ core.addColorStop(0,'white');core.addColorStop(.68,'#fff');core.addColorStop(.94,'#d2fff6');core.addColorStop(1,'#f9ffff');c.fillStyle=core}
+ c.beginPath();c.arc(x,y,r,0,7);c.fill()
  }]);return
  }
  for(let j=1;j<vs.length;j++){
@@ -302,28 +344,122 @@ function model(p){
  c.restore() }])
  }
 }
+// Ray / sphere intersections in camera space. Keep the nearest smoke surface per pixel.
+let smokeBuffer
+function plume(lobes,heat,alpha,origin,seed){
+ if(!document.createElement||!lobes.length||alpha<=0)return
+ let left=W,top=H,end=0,bottom=0,z=0
+ for(let L of lobes){
+ let [x,y,d,r]=L
+ if(d<=.04)continue
+ let sx=W/2+F*x/d,sy=H/2-F*y/d
+ let reach=r*1.23*(F+Math.max(Math.abs(sx-W/2),Math.abs(sy-H/2)))/Math.max(.03,d-r)
+ L.push(sx-reach,sy-reach,sx+reach,sy+reach)
+ left=Math.min(left,sx-reach);top=Math.min(top,sy-reach);end=Math.max(end,sx+reach);bottom=Math.max(bottom,sy+reach)
+ z+=d
+ }
+ left=Math.max(0,left);top=Math.max(0,top);end=Math.min(W,end);bottom=Math.min(H,bottom)
+ if(end<=left||bottom<=top)return
+ let scale=Math.min(1.4,(effects.length>6?68:effects.length>2?112:200)/Math.max(end-left,bottom-top))
+ let w=Math.ceil((end-left)*scale),h=Math.ceil((bottom-top)*scale),focal=F
+ // Advect a shared distortion field over the expanding cloud.
+ let dx=new Float32Array(w*h),dy=new Float32Array(w*h)
+ let step=1/Math.max(w,h),phase=seed*.034+heat*.45+alpha*.12
+ for(let j=0;j<h;j++){
+ let v=j*step,slip=sin(phase+v*32)*.011+sin(phase*4+v*78)*.005
+ for(let i=0;i<w;i++){
+ let u=i*step,id=j*w+i,swirl=sin(u*24+v*21+phase)+.52*sin(68*u-57*v+phase)
+ dx[id]=(slip+.009*swirl+.003*sin(u*139+v*122+phase))/(step*scale*focal)
+ dy[id]=(.015*sin(u*34+phase+swirl)+.005*cos(93*u+35*v+phase)+.002*sin(165*u+178*v))/(step*scale*focal)
+ }
+ }
+ let light=[dot(right,[-.42,.82,.38]),dot(up,[-.42,.82,.38]),dot(forward,[-.42,.82,.38])]
+ queue.push([z/lobes.length-.05,()=>{
+ if(!smokeBuffer){
+ let canvas=document.createElement('canvas');canvas.width=canvas.height=224
+ let ctx=canvas.getContext('2d')
+ smokeBuffer={canvas,ctx,pic:ctx.createImageData(224,224),depth:new Float32Array(224*224)}
+ }
+ let {canvas,ctx,pic,depth}=smokeBuffer,rgba=pic.data
+ depth.fill(Infinity,0,h*224);rgba.fill(0,0,h*224*4)
+ for(let [X,Y,Z,r,x0,y0,x1,y1] of lobes){
+ if(Z<=.04)continue
+ let q=X*X+Y*Y+Z*Z-r*r
+ let u0=Math.max(0,Math.floor((x0-left)*scale)),u1=Math.min(w,Math.ceil((x1-left)*scale))
+ let v0=Math.max(0,Math.floor((y0-top)*scale)),v1=Math.min(h,Math.ceil((y1-top)*scale))
+ for(let j=v0;j<v1;j++){
+ let baseY=(H/2-top-(j+.5)/scale)/focal
+ for(let i=u0;i<u1;i++){
+ let x=(left+(i+.5)/scale-W/2)/focal+dx[j*w+i],y=baseY+dy[j*w+i]
+ let a=1+x*x+y*y,b=x*X+y*Y+Z,disc=b*b-a*q
+ if(disc<=0)continue
+ let s=Math.sqrt(disc),d=(b-s)/a,index=j*224+i
+ if(d<.01)d=(b+s)/a
+ if(d<.01||d>=depth[index])continue
+ let nx=(d*x-X)/r,ny=(d*y-Y)/r,nz=(d-Z)/r
+ if(eye[1]+d*(right[1]*x+up[1]*y+forward[1])<0)continue
+ depth[index]=d
+ let l=nx*light[0]+ny*light[1]+nz*light[2]
+ let rim=1-Math.min(1,s/r),inner=Math.min(1,Math.max(0,(nx*(origin[0]-X)+ny*(origin[1]-Y)+nz*(origin[2]-Z))/r))
+ let occ=cl((origin[1]-d*y)/Math.max(.01,r)*.24+(d-origin[2])*.15,-.4,.7)
+ let shade=(l>.56?195:l>.11?162:l>-.44?122:85)+l*23+rim*rim*rim*42-occ*60
+ let val=shade+(263-shade)*Math.min(1,heat*(.98+inner*.61+rim*.34))
+ let idx=index*4
+ rgba[idx]=val-9*(1-heat);rgba[idx+1]=val+4;rgba[idx+2]=val+14;rgba[idx+3]=255
+ }
+ }
+ }
+ ctx.putImageData(pic,0,0,0,0,w,h)
+ c.save();c.globalAlpha=alpha;c.drawImage(canvas,0,0,w,h,left,top,w/scale,h/scale);c.restore()
+ }])
+}
 function detonate(e,t){
- let age=t-e.t,v=view(e.p);if(v[2]<.045)return
- let [x,y]=screen(v),r=Math.min(F*e.radius/v[2],W*1.65),f=age/1540
- queue.push([v[2]-.05,()=>{
- c.save();c.translate(x,y)
- let spread=1-(1-cl(age/330,0,1))**3
- function cloud(x,y,s,colors){
- let g=c.createRadialGradient(x-s*.19,y-s*.23,0,x,y,s);colors.forEach((color,i)=>g.addColorStop(i/(colors.length-1),color));c.fillStyle=g;c.fillRect(x-s,y-s,2*s,2*s)}
- if(age>90){c.globalAlpha=Math.min(1,(age-90)/180,2*(1-f))
- for(let i=0;i<19;i++){
- let a=i*2.4,d=spread*r*(.3+.33*Math.abs(sin(i*7)))
- cloud(cos(a)*d,sin(a)*d*.78-r*f*(.4+.45*sin(i)),r*(.22+.25*f+.09*cos(i)),['#87858b','#56505b','#292432','#201d2900'])}}
- if(age<620){c.globalAlpha=Math.min(1,(620-age)/360);let s=r*(.1+.9*spread)
- cloud(0,0,s*1.47,['#fffffa','#fff5b9','#ff9d2bd9','#ff561400'])
- for(let i=0;i<14;i++){let a=i*2.4,d=s*(.25+.37*Math.abs(cos(i)))
- cloud(d*cos(a),d*sin(a)-f*r*.6,s*(.28+.11*sin(i*9)),['#ffffff','#fff7ca','#ffac32','#ff481000'])}
- cloud(0,0,s*.85,['#fff','#fffff3','#fffeb3','#ffb33900'])
- c.strokeStyle='#fff7c9';c.lineWidth=Math.max(1,r*.019);c.beginPath();c.ellipse(0,0,1.28*s,.28*s,-.08,0,7);c.stroke()}
- for(let i=0;i<36;i++){let a=i*2.4,d=r*(.6+.95*Math.abs(sin(i*45)))*(1-(1-f)**6)
- c.globalAlpha=(1-f)**2;c.fillStyle=i%3?'#302d39':'#ffda78';let X=cos(a)*d,Y=sin(a)*d+r*f*f
- c.beginPath();c.moveTo(X,Y);c.lineTo(X+r*.035,Y-r*.045);c.lineTo(X-d*cos(a)*.13,Y-d*sin(a)*.13);c.fill()}
- c.restore() }])
+ let a=(t-e.t)/1000,R=e.radius,o=e.p,n=e.normal,origin=view(o)
+ if(a<0||origin[2]<-R*1.6)return
+ let small=effects.length>4,seed=dot(o,[73.1,31.2,56.4]),rng=i=>{let x=sin(seed+i*43.2)*4358.3;return x-Math.floor(x)}
+ let rise=1-Math.exp(-a*6),spread=1-Math.exp(-a*13),heat=cl((.63-a)/.39,0,1),fade=cl((1.92-a)/.87,0,1)
+ let center=add(o,n||[0,0,0],R*.16*spread)
+ let count=small?9:25,clouds=[[],[]]
+ if(heat>0)glow(center,R*(.45+spread*1.22)*heat,'#defffbb5')
+ for(let i=0;i<count;i++){
+ let y=(i+.5)*2/count-1,phi=seed+2.39996*i,u=Math.sqrt(1-y*y),v=[cos(phi)*u,y,sin(phi)*u]
+ if(n&&dot(v,n)<0)v=add(v,n,-1.54*dot(v,n))
+ let p=add(center,v,R*(.38+.36*rng(i))*spread)
+ p[1]+=R*(a*a*.23*(.65+rng(i+30))+.05*rise)
+ p[1]=Math.max(.025,p[1])
+ let r=R*(.22+.19*rng(i+80))*(spread+a*.21)
+ let q=view(p),group=clouds[Number(q[2]<origin[2])]
+ group.push([...q,r])
+ if(!small)for(let j=0;j<3;j++){
+ let b=phi+2.094*j+a*(i%2?1:-1)+rng(i*3+j)*1.4
+ let m=add(p,[cos(b),sin(b+phi),sin(b)],r*.74)
+ group.push([...view(m),r*(.29+.36*rng(i*3+j))])
+ }
+ }
+ if(small)plume(clouds.flat(),heat,fade,origin,seed);else for(let group of clouds)plume(group,heat,fade,origin,seed)
+ if(a<.38){
+ let m=(1-a/.38),range=R*spread
+ for(let i=0;i<(small?6:19);i++){
+ let y=rng(i+280)*2-1,phi=i*2.4+seed,v=[cos(phi)*Math.sqrt(1-y*y),y,sin(phi)*Math.sqrt(1-y*y)]
+ if(n&&dot(n,v)<0)v=add(v,n,-2*dot(n,v))
+ let tang=unit(cross3(v,[0,1,0])),base=add(center,v,range*.55)
+ let tip=add(center,v,range*(1.01+.85*rng(i+50)))
+ if(tip[1]<0)continue
+ poly([add(base,tang,R*.095*m),tip,add(base,tang,-R*.095*m)].map(view),'rgba(240,255,255,'+m+')')
+ }
+ }
+ if(!n)return
+ let ax=unit(cross3(n,Math.abs(n[1])>.5?[1,0,0]:[0,1,0])),ay=cross3(n,ax)
+ for(let i=0;i<(small?5:26);i++){
+ let b=i*2.4+seed,d=add(ax.map(x=>x*cos(b)),ay,sin(b)),v=add(d,n,.25+rng(i)*1.45)
+ let p=add(o,v,R*(.65+rng(i+40))*rise)
+ p[1]+=R*.43*a-4.9*a*a
+ if(p[1]<=0)continue
+ let size=R*(.011+.036*rng(i+12))*fade,spin=b+a*12
+ let axes3=axes(spin,b+a*7)
+ let pts=[[1.8,0,0],[-1,1,.4],[-.7,-.6,.7],[-.4,-.7,-1]].map(pt=>view(from(p,axes3,pt.map(x=>x*size))))
+ ;[[0,1,2],[1,2,3],[0,2,3],[0,1,3]].forEach((face,j)=>poly(face.map(k=>pts[k]),['#344157','#96a9c0','#192237','#e6f3ff'][j]))
+ }
 }
 function character(p,own){
  let pos=own?eye:p.p,ax=own?[right,up,forward]:axes(p.a,p.b)
@@ -339,6 +475,8 @@ function character(p,own){
  poly(Array.from({length:6},(_,j)=>view(from(center,ax,[r*cos(j*PI/3),r*sin(j*PI/3),0]))),'#60fbb510','#87ffd6',7)}
  for(let i=-3;i<=3;i++)for(let j=-3;j<=3;j++){let R=own?.052:.17,x=1.5*i*R,y=(j+.5*(i%2))*1.732*R;if(hypot(x,y)<5*R)poly(Array.from({length:6},(_,k)=>view(from(center,ax,[x+R*cos(k*PI/3),y+R*sin(k*PI/3),0]))),'#66efbd08','#aaffdd66')}
  return}
+ if(!own&&p.cluster){let [o,B,side,gap,f,edge]=p.cluster
+ drawCluster(o,B,side,gap,f,edge);return}
  let n=Math.min(3,Math.floor(p.charge/2))
  let palm=joints[9],depth=dot(sub(palm,pos),ax[2])+.125
  let x=dot(sub(palm,pos),ax[0]),y=dot(sub(palm,pos),ax[1])+.165+.006*sin(clock*.003)
@@ -348,7 +486,7 @@ function character(p,own){
 function render(t){camera(t);requestAnimationFrame(render);let baseF=F;focus=mix(focus,zoom?2.6:1,.22);F*=focus;field(t)
  if(state){let me=state.ps[id],other=state.ps[1-id];if(state.ready)character(other,false)
  flight(t)
- effects=effects.filter(e=>t-e.t<(e.k===3?1540:550));for(let e of effects.slice(-16))impact(e,t);
+ effects=effects.filter(e=>t-e.t<(e.k===3?1950:550));for(let e of effects.slice(-16))impact(e,t);
  flush();F=baseF;character(me,true)}flush();F=baseF
  if(!state){if(H>650){volley(from(eye,[right,up,forward],[0,(218+4*sin(t*.002))/F,1]),0,[right,up,forward],0,true);flush()}return}
  let x=W/2+F*focus*Math.tan(aim[0]),y=H/2-F*focus*Math.tan(aim[1])
@@ -359,9 +497,9 @@ function render(t){camera(t);requestAnimationFrame(render);let baseF=F;focus=mix
 requestAnimationFrame(render)
 
 function tell(t){$('tip').textContent=t;toast=performance.now()+2600}
-function send(fire=false){if(!state||ws?.readyState!==1)return;if(fire)pauseUntil=performance.now()+80;else if(performance.now()<pauseUntil)return;ws.send(JSON.stringify({a:fire?camA+aim[0]:a,b:fire?camB+aim[1]:b,u:move[0]+(+!!key.d)-(+!!key.a),v:move[1]+(+!!key.w)-(+!!key.s),k:$('skill').selectedIndex,c:charge,fire,still,h:hand,open:grip<=-3,closed:grip>=2,frame:fire?source:undefined}))}
+function send(fire=false){if(!state||ws?.readyState!==1)return;if(fire)pauseUntil=performance.now()+80;else if(performance.now()<pauseUntil)return;ws.send(JSON.stringify({a:fire?camA+aim[0]:a,b:fire?camB+aim[1]:b,u:move[0]+(+!!key.d)-(+!!key.a),v:move[1]+(+!!key.w)-(+!!key.s),k:$('skill').selectedIndex,c:charge,fire,still,h:hand,open:grip<=-3,closed:grip>=2,frame:(charge||fire)?source:undefined}))}
 setInterval(()=>{if(hand.length&&performance.now()-lastHand>450){hand=[];cancelCharge()}send()},50)
-function cancelCharge(){charge=false;source=null;grip=0;aim=[0,0];trail=[]}
+function cancelCharge(){lastPalm=null;charge=false;source=null;grip=0;aim=[0,0];trail=[]}
 function hold(on){
  if(on===charge||!state?.ready||!detect||hand.length!==63)return
  if(on&&grip<=-3){source=null;charge=true;send();return}
@@ -386,7 +524,7 @@ function connect(room){
  $('status').textContent='自分　残存トリオン '+Math.ceil(100*p.reserve)+'%　'+status(p)+'\n相手　'+status(q)+'　｜ '+p.score+' – '+q.score
  $('msg').textContent=!m.ready?'相手の参加待ち　'+code:p.out?p.out+'　緊急脱出':q.out?'相手の'+q.out+'　勝利':''
  if(performance.now()>toast)$('tip').textContent=charge?($('skill').selectedIndex===4?'防御中':8**Math.min(3,Math.floor(p.charge/2))+' 個　握って発射'):detect?(hand.length?'振って握ると発射':'手を映してください'):'手認識をオンにしてください'
- for(const [p,k,radius] of m.events)effects.push({p,k,radius:radius||3.6,t:performance.now()})
+ for(const [p,k,radius,normal] of m.events)effects.push({p,k,normal,radius:radius||3.6,t:performance.now()})
  }
  s.onclose=()=>{if(s!==ws)return;ws=null;if(!$('error').textContent||$('error').textContent==='接続中…')$('error').textContent='接続が切れました。もう一度お試しください';leave()}
 }
