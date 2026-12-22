@@ -170,12 +170,12 @@ def guide(o,d,shooter,enemy,k,age,length,j,n,dt):
  strength=clip((f-.16)/.20,0,1)*clip((.84-f)/.12,0,1)
  return unit(vec(d,vec(wanted,d,-1),min(.94,strength*min(1.1,680*dt/length))))
 def player(i):
- return dict(p=[0,1.52,13 if not i else -13],a=math.pi*i,b=0,reserve=1.,leak=0.,holes=[],lost=[],hits=0,last="",out="",score=0,kind=0,hand=[],armed=False,charge=0,shield=False)
+ return dict(p=[0,1.52,13 if not i else -13],a=math.pi*i,b=0,reserve=1.,leak=0.,holes=[],lost=[],hits=0,last="",out="",score=0,kind=0,hand=[],cluster=None,armed=False,charge=0,shield=False)
 def reset(r):
  for i,p in enumerate(r['ps']):
   score=p['score'];p.update(player(i));p['score']=score
  r.update(geo=walls[:],dirty=True,balls=[],end=0,events=[],inputs=[{},{}],cd=[0,0])
-def lattice(frame,p):
+def lattice(frame,p,validate_only=False):
  try:
   center,basis,side,gap,f,edge=frame
   if type(side)!=int or side not in (1,2,4,8) or side>2**int(p['charge']/2):return
@@ -184,6 +184,7 @@ def lattice(frame,p):
   if dist(center,p['p'])>2 or not .65<=f<=1 or not 0<=gap<=.06 or (side>1 and gap<.002):return
   if any(abs(sum(x*y for x,y in zip(u,v))-(i==j))>.001 for i,u in enumerate(basis) for j,v in enumerate(basis)):return
   if abs(edge-.0861/side**.82)>.00001:return
+  if validate_only:return frame
   line=[(k-(side-1)/2-(k%2-.5)*(1-f))*gap for k in range(side)]
   return [[center[a]+basis[0][a]*x+basis[1][a]*y+basis[2][a]*z for a in range(3)] for z in line for y in line for x in line],edge
  except (ValueError,IndexError,TypeError,KeyError,OverflowError):return
@@ -225,6 +226,7 @@ def step(r,dt,now):
   m['c']=m['c'] and p['armed']
   p['shield']=m['c'] and p['kind']==4
   if m['c']:p['charge']=min(6.5,p['charge']+dt)
+  p["cluster"]=lattice(m.get("frame"),p,True) if m["c"] and not p["shield"] else None
   grid=lattice(m.get('frame'),p) if m.pop('fire',False) and p.get('armed') and not m['c'] else None
   if grid and now>r['cd'][i] and p['kind']!=4:
    r['cd'][i]=now+.52
@@ -271,7 +273,13 @@ def step(r,dt,now):
    continue
   pos=vec(o,delta,at);blocked=shield==at
   radius=3.6/n**.32 if k==3 else 0
-  if len(r['events'])<32:r['events'].append([pos,4 if blocked else k,radius])
+  if len(r['events'])<32:
+   normal=None
+   if k==3 and not blocked and wall==at:
+    w=r['geo'][target]
+    axis=min(range(3),key=lambda j:abs(abs(pos[j]-w[j])-w[j+3]*.5-size))
+    normal=[0,0,0];normal[axis]=1 if pos[axis]>w[axis] else -1
+   r['events'].append([pos,4 if blocked else k,radius,normal])
   if blocked:continue
   if k==3:
    if dist(pos,enemy['p'])<radius+2:blast(enemy,pos,radius,d,r['geo'])
