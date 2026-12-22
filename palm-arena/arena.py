@@ -8,6 +8,74 @@ for k in [-1,1]:
  for j in [-1,1]:
   walls.extend([[k*5,1.35,j*7,4,2.7,2],[k*11,2,j*3,2,4,4],[k*9,.6,j*13,3,1.2,2]])
  walls.append([k*3,1,0,2,2,4])
+# Breakable perimeter sections and two hollow buildings with doorways.
+walls=[walls[0]]+[[i,3,z,4,6,.5] for i in range(-14,16,4) for z in (-20,20)]+[[x,3,i,.5,6,4] for x in (-16,16) for i in range(-18,20,4)]+walls[5:]
+for sign in (-1,1):
+ x=sign*11
+ for z in [-9,9]:
+  walls.extend([[x,4.1,z,5,.2,5],[x+sign*2.4,2,z,.2,4,5],[x-sign*2.4,3.15,z,.2,1.7,5]])
+  for j in [-1,1]:
+   walls.extend([[x,2,z+2.4*j,4.6,4,.2],[x-sign*2.4,1.15,z+1.65*j,.2,2.3,1.7]])
+def bounds(w):return ([w[i]-w[i+3]*.5 for i in range(3)],[w[i]+w[i+3]*.5 for i in range(3)])
+def split(w,low,high):
+ lo,hi=bounds(w)
+ if any(lo[j]>=high[j]-1e-6 or hi[j]<=low[j]+1e-6 for j in range(3)):return [w]
+ out=[]
+ def piece(a,b):
+  if min(y-x for x,y in zip(a,b))>.012:
+   out.append([round((x+y)*.5,5) for x,y in zip(a,b)]+[round(y-x,5) for x,y in zip(a,b)])
+ for j in (1,0,2):
+  if lo[j]<low[j]:
+   end=hi[:];end[j]=low[j];piece(lo,end);lo[j]=low[j]
+  if hi[j]>high[j]:
+   start=lo[:];start[j]=high[j];piece(start,hi);hi[j]=high[j]
+ return out
+def carve(r,pos,d,k,radius,target,n):
+ geo=r['geo'];result=[geo[0]]
+ if k==0:
+  axis=max(range(3),key=lambda j:abs(d[j]))
+  w=geo[target];lo,hi=bounds(w)
+  size=.135/n**.1
+  end=pos[axis]+d[axis]*6
+  end=clip(end,lo[axis],hi[axis])
+  count=max(1,min(24,math.ceil(abs(end-pos[axis])*max(abs(d[j]/d[axis]) for j in range(3) if j!=axis)/size)))
+  cuts=[]
+  for idx in range(count):
+   a=pos[axis]+(end-pos[axis])*idx/count;b=a+(end-pos[axis])/count
+   mid=vec(pos,d,((a+b)*.5-pos[axis])/d[axis])
+   low=[x-size for x in mid];high=[x+size for x in mid]
+   low[axis]=min(a,b)-.012;high[axis]=max(a,b)+.012
+   cuts.append((low,high))
+ else:
+  R=radius*.91
+  cuts=[]
+  for i in range(-2,3):
+   half=R*[1,.91,.64][abs(i)]
+   cuts.append(([pos[0]-half,pos[1]+(i-.5)*R*.4,pos[2]-half],[pos[0]+half,pos[1]+(i+.5)*R*.4,pos[2]+half]))
+ for idx,w in enumerate(geo[1:],1):
+  if k==0 and idx!=target or k==3 and any(abs(w[j]-pos[j])>R+w[j+3]*.5 for j in range(3)):
+   result.append(w);continue
+  pieces=[w]
+  for low,high in cuts:pieces=[p for old in pieces for p in split(old,low,high)]
+  result.extend(pieces)
+ if len(result)>400:
+  result=[result[0]]+sorted(result[1:],key=lambda w:w[3]*w[4]*w[5],reverse=True)[:399]
+ if result!=geo:r['geo']=result;r['dirty']=True;r['settling']=True
+def canwalk(q,geo):
+ return abs(q[0])<15.62 and abs(q[2])<19.62 and not any(abs(q[0]-x)<w*.5+.34 and abs(q[2]-z)<d*.5+.34 and y-h*.5<1.83 and y+h*.5>.14 for x,y,z,w,h,d in geo[1:])
+def settle(r):
+ # Keep components that have a path to the floor through a face.
+ blocks=r['geo'][1:];ground=[w for w in blocks if w[1]-w[4]/2<.001]
+ pending=[w for w in blocks if w[1]-w[4]/2>=.001]
+ for x,y,z,w,h,d in ground:
+  if not pending:break
+  left=[]
+  for b in pending:
+   if abs(b[0]-x)<=(b[3]+w)*.5+.0001 and abs(b[1]-y)<=(b[4]+h)*.5+.0001 and abs(b[2]-z)<=(b[5]+d)*.5+.0001:ground.append(b)
+   else:left.append(b)
+  pending=left
+ if pending:r['geo']=[walls[0]]+ground
+ r['settling']=False
 def clip(x,a,b):return max(a,min(x,b))
 def vec(a,b,t=1):return [x+t*y for x,y in zip(a,b)]
 def unit(a):
@@ -64,13 +132,13 @@ def pierce(p,key,q,ray,k,n):
  wound(p,key,q,(5 if k==0 else 3)/n**.38)
  for name,w in cores.items():
   if hit(q,path,w,0)<=1:p['out']=name+'破壊'
-def blast(p,pos,radius,d):
+def blast(p,pos,radius,d,geo=walls):
  start=vec(pos,unit(d),-.045)
  origin=local(p,vec(start,offset(p),-1))
  def exposed(w):
   near=[clip(origin[j],w[j]-w[j+3]/2,w[j]+w[j+3]/2) for j in range(3)]
   path=vec(world(p,near),start,-1)
-  if dist(origin,near)>radius or screen(p,start,path)<=1 or any(hit(start,path,w,0)<=1 for w in walls):return 99,near
+  if dist(origin,near)>radius or screen(p,start,path)<=1 or any(hit(start,path,w,0)<=1 for w in geo):return 99,near
   return dist(origin,near),near
  for name,w in cores.items():
   if exposed(w)[0]<radius*.088:p['out']=name+'破壊'
@@ -106,9 +174,10 @@ def player(i):
 def reset(r):
  for i,p in enumerate(r['ps']):
   score=p['score'];p.update(player(i));p['score']=score
- r.update(balls=[],end=0,events=[],inputs=[{},{}],cd=[0,0])
+ r.update(geo=walls[:],dirty=True,balls=[],end=0,events=[],inputs=[{},{}],cd=[0,0])
 def step(r,dt,now):
  ps=r['ps']
+ if r.get('settling'):settle(r)
  if r['end']:
   if now>=r['end']:reset(r)
   return
@@ -127,12 +196,12 @@ def step(r,dt,now):
   u,v=m['u'],m['v'];speed=dt*5*(.42**sum(x.endswith('すね') for x in p['lost']))/max(1,math.hypot(u,v))
   for axis,offset in [(0,cos(a)*u+sin(a)*v),(2,sin(a)*u-cos(a)*v)]:
    q=p['p'][:];q[axis]+=offset*speed
-   if all(hit(q,[0]*3,w,.36)>1 for w in walls[1:]):p['p']=q
+   if canwalk(q,r["geo"]):p['p']=q
   p['shield']=m['c'] and p['kind']==4
-  if m['c']:p['charge']=min(10,p['charge']+dt)
+  if m['c']:p['charge']=min(6,p['charge']+dt)
   if m.pop('fire',False) and now>r['cd'][i] and p['kind']!=4:
    r['cd'][i]=now+.52
-   n=min(32,4**int(p['charge']/2));d=direction(p)
+   n=min(64,8**int(p['charge']/2));d=direction(p)
    k=p['kind'];length=max(2.,dist(p['p'],ps[1-i]['p']))
    for j in range(n):
     angle=j*2.4
@@ -152,19 +221,30 @@ def step(r,dt,now):
   if now-t>3:continue
   if k in (1,2):d[:]=guide(o,d,ps[i],enemy,k,now-t,length,j,n,dt)
   delta=[x*dt*[32,23,23,17][k] for x in d]
-  wall=min(hit(o,delta,w,.04 if k==3 else .008) for w in walls)
+  wall,target=2,-1
+  for idx,w in enumerate(r['geo']):
+   if abs(o[0]-w[0])>w[3]*.5+abs(delta[0])+.05 or abs(o[2]-w[2])>w[5]*.5+abs(delta[2])+.05:continue
+   f=hit(o,delta,w,.04 if k==3 else .008)
+   if f<wall:wall,target=f,idx
   body,name,q,ray=contact(enemy,o,delta)
   shield=screen(enemy,o,delta)
   at=min(wall,body,shield)
-  if at>1:o[:]=vec(o,delta);live.append(ball);continue
+  if at>1:
+   o[:]=vec(o,delta)
+   if abs(o[0])<17 and abs(o[2])<21:live.append(ball)
+   continue
   pos=vec(o,delta,at);blocked=shield==at
   radius=3.6/n**.32 if k==3 else 0
   if len(r['events'])<32:r['events'].append([pos,4 if blocked else k,radius])
   if blocked:continue
-  if k==3:blast(enemy,pos,radius,d)
+  if k==3:
+   blast(enemy,pos,radius,d,r['geo'])
+   carve(r,pos,d,k,radius,target,n)
+  elif k==0 and wall<=body and target>0:carve(r,pos,d,k,radius,target,n)
   elif body<wall:pierce(enemy,name,q,ray,k,n)
   if defeat(r,1-i,now):return
  r['balls']=live
+ if r.get('settling'):settle(r)
 async def tick():
  while True:
   await asyncio.sleep(.025);now=time.monotonic()
@@ -172,8 +252,8 @@ async def tick():
    dt=clip(now-r['last'],0,.09);r['last']=now;step(r,dt,now)
    if now-r['sent']<.045:continue
    r['sent']=now
-   msg=json.dumps(dict(ps=r['ps'],balls=[[b[0],b[3],b[7],b[2]] for b in r['balls']],events=r['events'],ready=r['solo'] or len(r['ws'])==2),separators=(',',':'))
-   r['events']=[]
+   msg=json.dumps(dict(geo=r['geo'] if r['dirty'] else None,ps=r['ps'],balls=[[b[0],b[3],b[7],b[2]] for b in r['balls']],events=r['events'],ready=r['solo'] or len(r['ws'])==2),separators=(',',':'))
+   r['dirty']=False;r['events']=[]
    for ws in list(r['ws'].values()):
     if not ws.closed:
      try:await asyncio.wait_for(ws.send_str(msg),.15)
@@ -189,7 +269,7 @@ async def socket(req):
   await ws.send_json(dict(error='部屋が存在しないか満員です'));await ws.close();return ws
  r=rooms[code];i=int(0 in r['ws']);r['ws'][i]=ws
  try:
-  await ws.send_json(dict(code=code,id=i,parts=parts,walls=walls,solo=solo))
+  await ws.send_json(dict(code=code,id=i,parts=parts,walls=r["geo"],solo=solo))
   async for msg in ws:
    if msg.type!=web.WSMsgType.TEXT:break
    o=json.loads(msg.data);h=o.get('h',[])
