@@ -108,20 +108,20 @@ def offset(p):return [p['p'][0],0,p['p'][2]]
 def world(p,v):
  a=p['a'];x,y,z=v
  return vec(offset(p),[cos(a)*x-sin(a)*z,y,sin(a)*x+cos(a)*z])
-def contact(p,o,d):
+def contact(p,o,d,radius=0):
  start=local(p,vec(o,offset(p),-1));ray=local(p,d)
- t,name=min((hit(start,ray,w,0),key) for key,w in parts.items() if key not in p['lost'])
+ t,name=min((hit(start,ray,w,radius),key) for key,w in parts.items() if key not in p['lost'])
  return t,name,vec(start,ray,t),ray
-def screen(p,o,d):
+def screen(p,o,d,radius=0):
  if not p['shield']:return 2
  normal=direction(p);center=vec(p['p'],normal,.83)
  dot=lambda a,b:sum(x*y for x,y in zip(a,b))
  denom=dot(d,normal)
  if denom<-.00001:
-  s=dot(vec(center,o,-1),normal)/denom
+  s=(dot(vec(center,o,-1),normal)+radius)/denom
   if 0<=s<=1:
-   diff=vec(vec(o,d,s),center,-1);x=abs(dot(diff,[cos(p['a']),0,sin(p['a'])]));y=math.sqrt(max(0,dot(diff,diff)-x*x))
-   if max(y,.866025*x+y*.5)<=1.04:return s
+   diff=vec(vec(vec(o,d,s),normal,-radius),center,-1);x=abs(dot(diff,[cos(p['a']),0,sin(p['a'])]));y=math.sqrt(max(0,dot(diff,diff)-x*x))
+   if max(y,.866025*x+y*.5)<=1.04+radius:return s
  return 2
 def wound(p,key,q,rate):
  p['hits']+=1;p['last']=key
@@ -170,11 +170,33 @@ def guide(o,d,shooter,enemy,k,age,length,j,n,dt):
  strength=clip((f-.16)/.20,0,1)*clip((.84-f)/.12,0,1)
  return unit(vec(d,vec(wanted,d,-1),min(.94,strength*min(1.1,680*dt/length))))
 def player(i):
- return dict(p=[0,1.52,13 if not i else -13],a=math.pi*i,b=0,reserve=1.,leak=0.,holes=[],lost=[],hits=0,last="",out="",score=0,kind=0,hand=[],charge=0,shield=False)
+ return dict(p=[0,1.52,13 if not i else -13],a=math.pi*i,b=0,reserve=1.,leak=0.,holes=[],lost=[],hits=0,last="",out="",score=0,kind=0,hand=[],armed=False,charge=0,shield=False)
 def reset(r):
  for i,p in enumerate(r['ps']):
   score=p['score'];p.update(player(i));p['score']=score
  r.update(geo=walls[:],dirty=True,balls=[],end=0,events=[],inputs=[{},{}],cd=[0,0])
+def lattice(frame,p):
+ try:
+  center,basis,side,gap,f,edge=frame
+  if type(side)!=int or side not in (1,2,4,8) or side>2**int(p['charge']/2):return
+  if len(basis)!=3 or any(len(v)!=3 for v in [center,*basis]):return
+  if any(type(x) not in (int,float) or abs(x)>40 or not math.isfinite(x) for v in [center,*basis,[gap,f,edge]] for x in v):return
+  if dist(center,p['p'])>2 or not .65<=f<=1 or not 0<=gap<=.06 or (side>1 and gap<.002):return
+  if any(abs(sum(x*y for x,y in zip(u,v))-(i==j))>.001 for i,u in enumerate(basis) for j,v in enumerate(basis)):return
+  if abs(edge-.0861/side**.82)>.00001:return
+  line=[(k-(side-1)/2-(k%2-.5)*(1-f))*gap for k in range(side)]
+  return [[center[a]+basis[0][a]*x+basis[1][a]*y+basis[2][a]*z for a in range(3)] for z in line for y in line for x in line],edge
+ except (ValueError,IndexError,TypeError,KeyError,OverflowError):return
+
+def nearby(r,o,delta):
+ # Cache candidate walls for a two-metre cell, padded for bullet thickness.
+ if r.get('indexed') is not r['geo']:r.update(indexed=r['geo'],bins={})
+ key=(int(o[0]//2),int(o[2]//2))
+ if key not in r['bins']:
+  x,z=2*key[0]+1,2*key[1]+1
+  r['bins'][key]=[(i,w) for i,w in enumerate(r['geo']) if abs(x-w[0])<=w[3]*.5+4 and abs(z-w[2])<=w[5]*.5+4]
+ return r['bins'][key]
+
 def step(r,dt,now):
  ps=r['ps']
  if r.get('settling'):settle(r)
@@ -197,13 +219,20 @@ def step(r,dt,now):
   for axis,offset in [(0,cos(a)*u+sin(a)*v),(2,sin(a)*u-cos(a)*v)]:
    q=p['p'][:];q[axis]+=offset*speed
    if canwalk(q,r["geo"]):p['p']=q
+  if now-m.get('seen',now)>.55 or len(m['h'])!=63 or all(v in p['lost'] for v in ('左前腕','右前腕')):
+   m.update(c=False,fire=False);p['armed']=False
+  if m['c'] and m.get('open'):p['armed']=True
+  m['c']=m['c'] and p['armed']
   p['shield']=m['c'] and p['kind']==4
-  if m['c']:p['charge']=min(6,p['charge']+dt)
-  if m.pop('fire',False) and now>r['cd'][i] and p['kind']!=4:
+  if m['c']:p['charge']=min(6.5,p['charge']+dt)
+  grid=lattice(m.get('frame'),p) if m.pop('fire',False) and p.get('armed') and not m['c'] else None
+  if grid and now>r['cd'][i] and p['kind']!=4:
    r['cd'][i]=now+.52
-   n=min(64,8**int(p['charge']/2));d=direction(p)
+   starts,edge=grid;n=len(starts);d=direction(p)
+   r['sent']=0
    k=p['kind'];length=max(2.,dist(p['p'],ps[1-i]['p']))
-   for j in range(n):
+   aim=vec(p['p'],d,length)
+   for j,start in enumerate(starts):
     angle=j*2.4
     if k in (1,2):
      lateral=.29*cos(angle) if n>1 else .19
@@ -211,23 +240,30 @@ def step(r,dt,now):
     else:
      spread=(.024 if k==0 else .062)*(j/max(n-1,1))**.5
      lateral=spread*cos(angle);lift=spread*sin(angle)
-    ray=unit(vec(d,[cos(a)*lateral,lift,sin(a)*lateral]))
+    ray=unit(vec(unit(vec(aim,start,-1)),[cos(a)*lateral,lift,sin(a)*lateral]))
     r['serial']=r.get('serial',0)+1
-    r['balls'].append([p['p'][:],ray,i,k,now,n,length,r['serial'],j])
-  if not m['c']:p['charge']=0
+    size=edge*(.59 if k==3 else .43)
+    path=vec(start,p['p'],-1)
+    stop=min((hit(p['p'],path,w,size) for _,w in nearby(r,p['p'],path)),default=2)
+    if stop<=1:start=vec(p['p'],path,stop)
+    r['balls'].append([start,ray,i,k,now,n,length,r['serial'],j,size])
+  if not m['c']:p['charge']=0;p['armed']=False
  live=[]
  for ball in r['balls']:
-  o,d,i,k,t,n,length,serial,j=ball;enemy=ps[1-i]
+  o,d,i,k,t,n,length,serial,j,size=ball;enemy=ps[1-i]
+  if t==now:live.append(ball);continue
   if now-t>3:continue
   if k in (1,2):d[:]=guide(o,d,ps[i],enemy,k,now-t,length,j,n,dt)
   delta=[x*dt*[32,23,23,17][k] for x in d]
   wall,target=2,-1
-  for idx,w in enumerate(r['geo']):
-   if abs(o[0]-w[0])>w[3]*.5+abs(delta[0])+.05 or abs(o[2]-w[2])>w[5]*.5+abs(delta[2])+.05:continue
-   f=hit(o,delta,w,.04 if k==3 else .008)
+  for idx,w in nearby(r,o,delta):
+   if abs(o[0]-w[0])>w[3]*.5+abs(delta[0])+size or abs(o[2]-w[2])>w[5]*.5+abs(delta[2])+size:continue
+   f=hit(o,delta,w,size)
    if f<wall:wall,target=f,idx
-  body,name,q,ray=contact(enemy,o,delta)
-  shield=screen(enemy,o,delta)
+  body=shield=2
+  if abs(o[0]-enemy['p'][0])<2.6+abs(delta[0]) and abs(o[2]-enemy['p'][2])<2.6+abs(delta[2]):
+   body,name,q,ray=contact(enemy,o,delta,size)
+   shield=screen(enemy,o,delta,size)
   at=min(wall,body,shield)
   if at>1:
    o[:]=vec(o,delta)
@@ -238,7 +274,7 @@ def step(r,dt,now):
   if len(r['events'])<32:r['events'].append([pos,4 if blocked else k,radius])
   if blocked:continue
   if k==3:
-   blast(enemy,pos,radius,d,r['geo'])
+   if dist(pos,enemy['p'])<radius+2:blast(enemy,pos,radius,d,r['geo'])
    carve(r,pos,d,k,radius,target,n)
   elif k==0 and wall<=body and target>0:carve(r,pos,d,k,radius,target,n)
   elif body<wall:pierce(enemy,name,q,ray,k,n)
@@ -252,7 +288,7 @@ async def tick():
    dt=clip(now-r['last'],0,.09);r['last']=now;step(r,dt,now)
    if now-r['sent']<.045:continue
    r['sent']=now
-   msg=json.dumps(dict(geo=r['geo'] if r['dirty'] else None,ps=r['ps'],balls=[[b[0],b[3],b[7],b[2]] for b in r['balls']],events=r['events'],ready=r['solo'] or len(r['ws'])==2),separators=(',',':'))
+   msg=json.dumps(dict(geo=r['geo'] if r['dirty'] else None,ps=r['ps'],balls=[[[round(x,5) for x in b[0]],b[3],b[7],b[2],round(b[9],6)] for b in r['balls']],events=r['events'],ready=r['solo'] or len(r['ws'])==2),separators=(',',':'))
    r['dirty']=False;r['events']=[]
    for ws in list(r['ws'].values()):
     if not ws.closed:
@@ -275,7 +311,8 @@ async def socket(req):
    o=json.loads(msg.data);h=o.get('h',[])
    if not isinstance(h,list) or len(h) not in (0,63) or any(type(x) not in (int,float) or not math.isfinite(x) or abs(x)>2 for x in h):continue
    if any(type(o.get(x)) not in (float,int) or not math.isfinite(o[x]) for x in ['a','b','u','v','k']):continue
-   r['inputs'][i]=dict(a=o['a']%math.tau,b=clip(o['b'],-1.35,1.35),u=clip(o['u'],-1,1),v=clip(o['v'],-1,1),k=clip(int(o['k']),0,4),h=h,still=bool(o.get('still')),c=bool(o.get('c')),fire=bool(o.get('fire') or r['inputs'][i].get('fire')))
+   if r['inputs'][i].get('fire'):continue
+   r['inputs'][i]=dict(seen=time.monotonic(),frame=o.get('frame'),open=o.get('open') is True,a=o['a']%math.tau,b=clip(o['b'],-1.35,1.35),u=clip(o['u'],-1,1),v=clip(o['v'],-1,1),k=clip(int(o['k']),0,4),h=h,still=bool(o.get('still')),c=bool(o.get('c')),fire=bool(o.get('fire') and o.get('closed')))
  except (ValueError,TypeError,AttributeError,ConnectionError):pass
  finally:
   r['ws'].pop(i,None);reset(r)
