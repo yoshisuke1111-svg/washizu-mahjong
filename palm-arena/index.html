@@ -1,4 +1,4 @@
-<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>掌域 ｜ 雲上庭園</title>
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>シミュレーション</title>
 <style>
 *{box-sizing:border-box;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}body{margin:0;overflow:hidden;font:15px system-ui;color:white;background:#172740;touch-action:none}canvas,main,section{position:fixed;inset:0;width:100%;height:100%}button,input,select,a{border:1px solid #fff5;color:inherit;background:#0f2038ce;padding:12px 14px;border-radius:12px;font:inherit;cursor:pointer}button:active{transform:scale(.95)}main{display:grid;align-content:center;justify-items:center;background:linear-gradient(#13203c55,#0e1835ce);overflow:auto;padding:14px}article{width:min(360px,94vw);display:grid;gap:11px;text-align:center}h1{font:500 clamp(40px,8vh,78px) serif;letter-spacing:.28em;text-indent:.28em;margin:0}h2{font:500 17px serif;letter-spacing:.4em;margin:0 0 18px}#create{background:#fff4da;color:#192132;font-weight:700}input{width:100%;min-width:0;text-transform:uppercase;user-select:text;font-size:16px}input::placeholder{color:#b5c4da}a{background:none;border:0;text-decoration:underline}aside{display:flex;gap:8px}#join{white-space:nowrap}small{font-size:13px;line-height:1.75}section{pointer-events:none;text-shadow:0 1px 4px #000}section>*{position:absolute}section button,section select,#stick{pointer-events:auto}header,footer{display:flex;align-items:center;gap:6px;left:12px;right:12px}header{top:max(env(safe-area-inset-top),12px)}footer{bottom:max(env(safe-area-inset-bottom),14px);justify-content:flex-end}#exit{margin-left:auto}#status{left:15px;top:calc(68px + env(safe-area-inset-top));font-weight:700;background:#132340b8;padding:8px 12px;border-radius:8px}#msg{top:23%;width:100%;text-align:center;font-weight:bold}#stick{bottom:calc(72px + env(safe-area-inset-bottom));left:22px;border-radius:50%;width:110px;height:110px;border:2px solid #fffa;background:#11243b55;display:grid;place-items:center}i{width:47px;height:47px;background:#fffd;border-radius:50%}#cast{right:22px;bottom:calc(82px + env(safe-area-inset-bottom));width:86px;height:86px;border-radius:50%;background:#14384bad;border:2px solid #e6ffff;font-weight:700}#tip{bottom:calc(183px + env(safe-area-inset-bottom));right:15px;max-width:53%;font-size:13px;text-align:right}#reticle{left:50%;top:50%;transform:translate(-50%,-50%);font-size:24px}#error{color:#ffe0aa}video{position:fixed;width:2px;height:2px;opacity:.01;pointer-events:none}[hidden]{display:none!important}@media(max-height:520px){article{gap:6px}h1{font-size:32px}h2{margin:0}main{align-content:start;touch-action:pan-y}button,input{padding:9px}#msg{top:12%}}
 main{background:linear-gradient(#07162934,#0c19337d 45%,#08162af7);padding-top:92px}
@@ -16,8 +16,9 @@ small{font-size:12px;color:#d4e4f5}a{font-size:13px;color:#a4ede9;padding:5px}
 #focus{right:14px;top:calc(122px + env(safe-area-inset-top));padding:9px}
 #msg{top:31%;color:#ffecbe}header button{padding:11px 8px;font-size:13px}
 @media(max-height:490px){#focus{top:68px}#msg{top:36%}}
+h1{font:600 clamp(22px,7.2vw,32px) system-ui;letter-spacing:.06em;text-indent:0;white-space:nowrap}
 </style>
-<video muted playsinline autoplay></video><canvas></canvas><main><article><h1>掌域</h1><h2>雲上庭園</h2><button id="create">対戦部屋を作る</button><aside><input aria-label="部屋コード" maxlength="8" placeholder="8桁の部屋コード" id="code" autocomplete="off"><button id="join">参加する</button></aside><button id="solo">ひとりで練習</button><small>左スティックで移動、右側をドラッグして照準。<br>構えたまま指を滑らせ、離して発射。<br>手認識では、手を開いて構え、握って発射。</small><a href="https://hazama-ar.onrender.com/hand-ar/">掌域 AR を開く</a><div id="error"></div></article></main>
+<video muted playsinline autoplay></video><canvas></canvas><main><article><h1>シミュレーション</h1><h2>雲上庭園</h2><button id="create">対戦部屋を作る</button><aside><input aria-label="部屋コード" maxlength="8" placeholder="8桁の部屋コード" id="code" autocomplete="off"><button id="join">参加する</button></aside><button id="solo">ひとりで練習</button><small>左スティックで移動、右側をドラッグして照準。<br>構えたまま指を滑らせ、離して発射。<br>手認識では、手を開いて構え、握って発射。</small><a href="https://hazama-ar.onrender.com/hand-ar/">掌域 AR を開く</a><div id="error"></div></article></main>
 <section hidden><header><button id="room"></button><select id="skill" aria-label="技"><option>アステロイド</option><option>ハウンド・探知</option><option>ハウンド・視線</option><option>メテオラ</option><option>シールド</option></select><button id="exit">退出</button></header><button id="focus">照準 ×1</button><div id="status"></div><div id="msg"></div><div id="reticle">＋</div><div id="stick"><i></i></div><button id="cast">構える</button><div id="tip"></div><footer><button id="gyro">ジャイロ</button><button id="sensor">手認識 OFF</button></footer></section>
 <script>
 const $=id=>document.getElementById(id),can=document.querySelector('canvas'),c=can.getContext('2d'),home=document.querySelector('main'),ui=document.querySelector('section'),video=document.querySelector('video'),{sin,cos,PI,hypot}=Math,cl=(x,a,b)=>Math.max(a,Math.min(b,x)),add=(a,b,t=1)=>a.map((x,i)=>x+t*b[i]),sub=(a,b)=>add(a,b,-1),dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0),unit=a=>a.map(x=>x/(hypot(...a)||1))
@@ -45,38 +46,44 @@ function field(t){
  for(let r of [3,3.1,7])for(let j=0;j<56;j++){let p=j*PI/28,q=p+PI/29;rod([r*cos(p),.01,r*sin(p)],[r*cos(q),.01,r*sin(q)],.026,'#6ccddaa0')}
  flush()
  for(let i=-16;i<=16;i+=4)for(let j=-20;j<20;j+=4)if((i===0||Math.abs(i)===12)&&j%8===0)box([i,.006,j],[.06,.01,2],gold)
- for(const [x,y,z,w,h,d] of (walls.length?walls.slice(1):[[-5,1.35,7,4,2.7,2],[5,1.35,7,4,2.7,2],[-3,1,0,2,2,4],[3,1,0,2,2,4]])){
- if(h===6){for(let k=-18;k<20;k+=4){let wallX=w<1;if(!wallX&&Math.abs(k)>16)continue;box([wallX?x:k,3,wallX?k:z],wallX?[w,h,4]:[4,h,d],navy);box([wallX?x:k,5.8,wallX?k:z],wallX?[.56,.09,4]:[4,.09,.56],gold)}continue}
- box([x,y,z],[w,h,d],stone);
- for(let sign of [-1,1])for(let end of [-1,1]){
- let X=x+sign*(w/2-.17),Z=z+end*(d/2+.015)
- rod([X,.35,Z],[X,h-.43,Z],.057,'#334a66');rod([X,h*.51,Z],[X,h-.45,Z],.025,'#acfff4')}
- box([x,h-.18,z],[w+.015,.14,d+.015],navy);box([x,.15,z],[w+.02,.3,d+.02],navy);box([x,h-.36,z],[w+.03,.045,d+.03],gold)
+ let cover=walls.length?walls.slice(1):[[-5,1.35,7,4,2.7,2],[5,1.35,7,4,2.7,2],[-3,1,0,2,2,4],[3,1,0,2,2,4]]
+ for(const [x,y,z,w,h,d] of cover){
+ let rim=Math.abs(x)>=15.75||Math.abs(z)>=19.75,building=Math.abs(x)>8&&Math.abs(z)>6&&Math.abs(z)<12
+ let pal=rim?navy:building?['#647689','#fff1da','#c4c7c8']:stone
+ box([x,y,z],[w,h,d],pal)
+ if(h<.48||w<.15||d<.15)continue
+ if(h===6&&y===3||Math.abs(y-h*.5)<.001&&h>1){
+ box([x,y+h*.5-.17,z],[w+.003,.115,d+.003],navy)
+ box([x,y+h*.5-.26,z],[w+.006,.038,d+.006],gold)}
+ if(building&&h===4&&w===4.6){
+ for(let s of [-1,1])for(let j=-1;j<=1;j++)for(let level of [1.18,2.98]){
+ box([x+j*1.39,level,z+s*.103],[1.06,.75,.009],navy)
+ box([x+j*1.39,level-.34,z+s*.112],[1.09,.05,.04],gold)}
+ }
  }
 }
 let pauseUntil=0,clock=0,trail=[],kick=-1000,aim=[0,0],flash=0,damage=0
-function crystal(x,y,r,t,bloom=true){
- if(x<-2*r||y<-2*r||x>W+2*r||y>H+2*r)return
- c.save();c.translate(x,y)
- if(bloom){let g=c.createRadialGradient(0,0,0,0,0,r*2.3);g.addColorStop(0,'#ffffff');g.addColorStop(.37,'#c6fffae0');g.addColorStop(1,'#58cbff00');c.fillStyle=g;c.fillRect(-r*2.3,-r*2.3,4.6*r,4.6*r)}
- c.rotate(.09*sin(t));let l=.82+.13*sin(t),h=.42+.08*cos(t)
- let apex=[0,0],left=[-l*r,-h*r],right=[(1.62-l)*r,-h*r],base=[0,r*.93]
- function face(a,b,d,e,col){c.beginPath();for(let p of [a,b,d,e])c.lineTo(...p);c.closePath();c.fillStyle=col;c.fill();if(r>4){c.lineWidth=Math.min(r*.075,2);c.strokeStyle='#fff';c.stroke()}}
- face(apex,left,[(1.62-2*l)*r,-2*h*r],right,'#fff')
- face(apex,base,[left[0],base[1]+left[1]],left,'#e4ffff')
- face(apex,right,[right[0],base[1]+right[1]],base,'#91d7ef')
- c.restore()
-}
 function volley(center,n,ax,age,own){
- let side=2**n,scale=.11*n,phase=clock*.0016,progress=n?1-(1-cl((age-2*n)/.36,0,1))**3:1
- let origin=view(center);if(origin[2]<.05)return
- let radius=.056/Math.cbrt(side*side);if(own)scale=Math.min(scale,.83*W/F*origin[2],.68*H/F*origin[2])
- for(let i=0;i<side*side;i++){
- let u=((i%side+.5)/side-.5)*scale,v=((Math.floor(i/side)+.5)/side-.5)*scale
- let q=view(from(center,ax,[u*(.57+.43*progress),v*(.57+.43*progress),.24*u*sin(phase)+.015*sin(phase+i)*progress]))
- if(q[2]<.06)continue
- let [x,y]=screen(q),r=F*radius/q[2]
- queue.push([q[2],()=>crystal(x,y,r,phase+i*.1,side<=8)])
+ let side=2**n,t=clock*.001,origin=view(center)
+ if(origin[2]<.06)return
+ let yaw=.58+.38*sin(t*.68),pitch=.44+.18*cos(t*.84)
+ let rot=axes(yaw,pitch).map(e=>[e[0],e[1],-e[2]])
+ let basis=rot.map(e=>from([0,0,0],ax,e))
+ let span=own?Math.min(.105*Math.max(1,n),.72*origin[2]*Math.min(W,H)/F):.18*Math.max(1,n)
+ let gap=n?span/side:0,edge=(n?.68:.82)*span/side
+ let f=n?1-(1-cl((age-2*n)/.42,0,1))**3:1
+ let pivot=sub(eye,center)
+ glow(add(center,ax[2],span*.65),span*1.24,'#9af9ff66')
+ for(let i=0;i<side**3;i++){
+ let ix=[i%side,Math.floor(i/side)%side,Math.floor(i/side**2)]
+ let offsets=ix.map(k=>(k-(side-1)/2-(k%2-.5)*(1-f))*gap)
+ let o=from(center,basis,offsets)
+ let vertices=Array.from({length:8},(_,m)=>view(from(o,basis,[(m&1)-.5,((m>>1)&1)-.5,((m>>2)&1)-.5].map(x=>x*edge))))
+ for(let j=0;j<3;j++){
+ let sign=dot(pivot,basis[j])-offsets[j];if(Math.abs(sign)<edge/2)continue
+ let face=faces[j*2+Number(sign>0)]
+ poly(face.map(k=>vertices[k]),['#b9edf9','#ffffff','#e5ffff'][j],n<3?'#ffffff':null,n<2?7:0)
+ }
  }
 }
 function impact(e,t){if(e.k===3)return detonate(e,t)
@@ -160,11 +167,11 @@ function receive(m,now){
 function bolt(points,k,power=1){
  let vs=points.map(view),head=vs[0],col=colors[k]
  if(head[2]<.06)return
- let [x,y]=screen(head),size=cl(F*(k===3?.128:.058)/head[2],k===3?5:2.3,21)*power
+ let [x,y]=screen(head),size=cl(F*(k===3?.155:.06)/head[2],k===3?5:2.3,28)*power
  for(let j=1;j<vs.length;j++){
  let a=vs[j-1],b=vs[j];if(Math.min(a[2],b[2])<.08)continue
  let u=screen(a),v=screen(b),n=unit([u[1]-v[1],v[0]-u[0]])
- let width=size*(1-(j-1)/vs.length)*(k===3?1.2:k===0?.56:.36)
+ let width=size*(1-(j-1)/vs.length)*(k===3?.54:k===0?.36:.27)
  queue.push([(a[2]+b[2])/2,()=>{c.save();c.globalAlpha=1-(j-1)/vs.length
  for(let f of [2.3,.85,.29]){
  let r=f*width,s=j===vs.length-1?0:r*.8
@@ -172,10 +179,21 @@ function bolt(points,k,power=1){
  c.restore()}])
  }
  queue.push([head[2]-.01,()=>{
- c.save();c.translate(x,y);let r=size*4,g=c.createRadialGradient(0,0,0,0,0,r)
+ c.save();c.translate(x,y);let r=size*(k===3?3.6:3),g=c.createRadialGradient(0,0,0,0,0,r)
  g.addColorStop(0,'#ffffff');g.addColorStop(.23,col);g.addColorStop(1,col+'00');c.fillStyle=g;c.fillRect(-r,-r,2*r,2*r)
- if(k===3){c.strokeStyle='#ffe9a1';c.lineWidth=.24*size;for(let i=0;i<3;i++){c.rotate(PI/3);c.beginPath();c.ellipse(0,0,size*1.85,size*.7,clock*.005,0,7);c.stroke()}}
- c.rotate(clock*.008);c.fillStyle='#fff';c.fillRect(-size*.68,-size*.68,1.36*size,1.36*size)
+ let theta=vs.length>1&&vs[1][2]>.06?Math.atan2(y-screen(vs[1])[1],x-screen(vs[1])[0]):0
+ c.rotate(theta)
+ if(k===3){
+ let hot=c.createRadialGradient(-size*.23,-size*.32,0,0,0,size*1.22)
+ ;['#ffffff','#fffdf3','#fff5b9','#ffbf54','#fe7232'].forEach((v,i)=>hot.addColorStop(i/4,v))
+ c.fillStyle=hot;c.beginPath();c.arc(0,0,size*1.22,0,7);c.fill()
+ c.strokeStyle='#fff6bf';c.lineWidth=Math.max(1,size*.075);c.stroke()
+ for(let j=0;j<8;j++){
+ let f=(clock*.004+j*.133)%1,h=sin(j*5.4+clock*.002)*size
+ c.globalAlpha=1-f;c.fillStyle=j%2?'#fff9cc':'#ffbc43';c.beginPath();c.ellipse(-size*(1+3*f),h,size*.22,size*.072,0,0,7);c.fill()}
+ }else{
+ c.fillStyle='#fff';c.beginPath();c.ellipse(0,0,size*1.35,size*.71,0,0,7);c.fill()
+ }
  c.restore() }])
 }
 function flight(t){
@@ -218,16 +236,64 @@ function model(p){
  let ca=cos(p.a),sa=sin(p.a),[X,,Z]=p.p
  let toWorld=([x,y,z])=>[X+ca*x-sa*z,y,Z+sa*x+ca*z]
  let localEye=[ca*(eye[0]-X)+sa*(eye[2]-Z),eye[1],-sa*(eye[0]-X)+ca*(eye[2]-Z)]
- function armor([x,y,z,w,h,d],pal){
- let origin=[x,y,z],size=[w,h,d],pts=Array.from({length:8},(_,i)=>view(toWorld(origin.map((v,j)=>v+size[j]*((i>>j&1)-.5)))))
- faces.forEach((f,i)=>{let j=i>>1;if((localEye[j]-origin[j])*(i%2?1:-1)>size[j]/2)poly(f.map(k=>pts[k]),pal[j],'#15243680')})
+ let near=hypot(...sub(p.p,eye))<9||focus>1.5
+ let steps=near?12:8
+ function mesh(rings,pal,detail=steps){
+ let previous
+ for(let [y,rx,rz,x=0,z=0] of rings){
+ let row=Array.from({length:detail},(_,j)=>{let u=2*PI*j/detail;return view(toWorld([x+rx*sin(u),y,z-rz*cos(u)]))})
+ if(previous)for(let j=0;j<detail;j++){
+ let k=(j+1)%detail,u=2*PI*(j+.5)/detail
+ if((localEye[0]-x)*sin(u)-(localEye[2]-z)*cos(u)<-.35)continue
+ let light=.52+.46*cos(u+.82+p.a)
+ let color=pal[Math.min(pal.length-1,Math.floor(light*pal.length))]
+ poly([previous[j],previous[k],row[k],row[j]],color,color)
  }
- for(let [name,w] of Object.entries(pieces)){
- if(p.lost.includes(name))continue
- armor(w,name==='胸'||name==='頭'?['#63889c','#dbf8ff','#adc8d7']:name.endsWith('前腕')?['#344561','#597592','#657e99']:['#162540','#50627b','#2e4261'])
+ previous=row
+ }}
+ const suit=['#101624','#182537','#26364e','#374d66'],jacket=['#113b4a','#175568','#247892','#42a3b5'],skin=['#a65d50','#d28c73','#f2b18c','#ffdbb7'],hair=['#10111e','#151b2b','#253149','#394663'],trim=['#dc672b','#ff8842','#ffc266']
+ function line(a,b,r,col){rod(toWorld(a),toWorld(b),r,col)}
+ let stride=p.stride||0
+ for(let sign of [-1,1]){
+ let name=sign<0?'左':'右',x=.126*sign,z=stride*sign
+ if(!p.lost.includes(name+'腿'))mesh([[.43,.074,.084,x,z*.48],[.61,.087,.106,x,z*.2],[.85,.106,.12,x*.89]],suit)
+ if(!p.lost.includes(name+'すね')){
+ mesh([[.085,.065,.07,x,z],[.24,.077,.086,x,z*.85+.02],[.35,.083,.093,x,z*.68],[.45,.072,.08,x,z*.48]],suit)
+ mesh([[.015,.082,.132,x,z-.04],[.072,.081,.135,x,z-.04],[.14,.063,.075,x,z]],hair)
+ line([x-.055,.104,z-.111],[x+.055,.104,z-.111],.018,'#e3eeee')
  }
- armor([0,1.67,-.158,.29,.068,.009],['#ff7648','#fff','#ff805a'])
- armor([0,1.39,-.157,.28,.024,.008],['#f96','#fea','#ff783c'])
+ let arm=.31*sign
+ if(!p.lost.includes(name+'上腕')){
+ mesh([[1.14,.064,.069,arm,-z*.45],[1.31,.076,.084,arm,-z*.25],[1.432,.085,.088,arm*.93],[1.478,.047,.065,arm*.86],[1.49,.008,.015,arm*.83]],jacket)
+ mesh([[1.33,.079,.088,arm,-z*.25],[1.36,.082,.09,arm,-z*.2]],trim)
+ }
+ if(!p.lost.includes(name+'前腕')){
+ mesh([[.97,.046,.05,arm*1.13,-.086-z],[1.078,.062,.069,arm*1.08,-.047-z*.7],[1.15,.065,.071,arm,-z*.45]],suit)
+ mesh([[.874,.024,.029,arm*1.1,-.112-z],[.912,.048,.061,arm*1.12,-.107-z],[.981,.042,.05,arm*1.13,-.086-z]],skin)
+ }
+ }
+ mesh([[.77,.18,.115],[.86,.214,.135],[1.06,.173,.117],[1.23,.211,.137]],suit)
+ mesh([[.925,.206,.138],[.994,.196,.139]],hair)
+ mesh([[1.04,.185,.124],[1.23,.22,.147],[1.385,.25,.15],[1.439,.254,.126],[1.49,.115,.087]],jacket)
+ mesh([[1.445,.117,.109],[1.524,.101,.096]],suit)
+ line([0,1.045,-.13],[0,1.405,-.155],.013,'#d7f3f5')
+ for(let sign of [-1,1]){
+ line([0,1.32,-.154],[sign*.214,1.422,-.084],.028,'#effbfc')
+ line([sign*.105,1.09,-.11],[sign*.195,1.34,-.101],.021,'#112438')}
+ mesh([[1.495,.069,.068],[1.58,.071,.069]],skin)
+ mesh([[1.517,.045,.069,0,-.042],[1.556,.091,.102,0,-.025],[1.646,.122,.126,0,-.014],[1.73,.114,.116],[1.79,.064,.071]],skin)
+ mesh([[1.693,.132,.145,0,.007],[1.767,.13,.133,0,.009],[1.816,.081,.089],[1.842,.006,.009]],hair)
+ for(let i=0;i<11;i++){
+ let u=i*2*PI/11,pt=(v,y,r)=>view(toWorld([sin(v)*r,y,.007-cos(v)*r*1.1]))
+ poly([pt(u-.36,1.738,.135),pt(u+.35,1.737,.135),pt(u-.22,1.595+.064*cos(u)+.021*sin(i*4),.14)],hair[i%3])
+ }
+ if(localEye[2]<-.14){
+ for(let sign of [-1,1]){
+ line([sign*.027,1.639,-.14],[sign*.073,1.646,-.121],.012,'#201d27')
+ line([sign*.049,1.635,-.135],[sign*.049,1.627,-.135],.012,'#15273a')
+ }
+ line([-.021,1.565,-.13],[.021,1.565,-.13],.007,'#814e49')
+ }
  for(let [part,point,rate,life] of p.holes){
  let q=point.slice()
  if(p.lost.includes(part)){let box=pieces[part];q=[box[0],box[1]+box[4]/2,box[2]];if(part.endsWith('前腕')&&p.lost.includes(part[0]+'上腕')||part.endsWith('すね')&&p.lost.includes(part[0]+'腿'))continue}
@@ -275,7 +341,7 @@ function character(p,own){
  poly(Array.from({length:6},(_,j)=>view(from(center,ax,[r*cos(j*PI/3),r*sin(j*PI/3),0]))),'#60fbb510','#87ffd6',7)}
  for(let i=-3;i<=3;i++)for(let j=-3;j<=3;j++){let R=own?.052:.17,x=1.5*i*R,y=(j+.5*(i%2))*1.732*R;if(hypot(x,y)<5*R)poly(Array.from({length:6},(_,k)=>view(from(center,ax,[x+R*cos(k*PI/3),y+R*sin(k*PI/3),0]))),'#66efbd08','#aaffdd66')}
  return}
- let n=Math.min(5,Math.floor(p.charge/2))
+ let n=Math.min(3,Math.floor(p.charge/2))
  let palm=joints[9],depth=dot(sub(palm,pos),ax[2])+.125
  let x=dot(sub(palm,pos),ax[0]),y=dot(sub(palm,pos),ax[1])+.165+.006*sin(clock*.003)
  if(own){let limit=Math.max(0,.46*depth*W/F-Math.max(.055,n*.055));x=cl(x,-limit,limit);y=cl(y,-.28*depth*H/F,.28*depth*H/F)}
@@ -286,7 +352,7 @@ function render(t){camera(t);requestAnimationFrame(render);let baseF=F;focus=mix
  flight(t)
  effects=effects.filter(e=>t-e.t<(e.k===3?1540:550));for(let e of effects.slice(-16))impact(e,t);
  flush();F=baseF;character(me,true)}flush();F=baseF
- if(!state){if(H>650)crystal(W/2,H/2-230+5*sin(t*.002),Math.min(38,H*.052),t*.001);return}
+ if(!state){if(H>650){volley(from(eye,[right,up,forward],[0,(218+4*sin(t*.002))/F,1]),0,[right,up,forward],0,true);flush()}return}
  let x=W/2+F*focus*Math.tan(aim[0]),y=H/2-F*focus*Math.tan(aim[1])
  if(aim[0]||aim[1]){c.strokeStyle='#9effee';c.lineWidth=2;c.beginPath();c.arc(x,y,9,0,7);c.stroke()}
  if(t-flash<200){c.strokeStyle='#ffce8a';c.lineWidth=3;for(let j=0;j<4;j++){let a=PI/4+j*PI/2;c.beginPath();c.moveTo(x+10*cos(a),y+10*sin(a));c.lineTo(x+18*cos(a),y+18*sin(a));c.stroke()}}
@@ -309,11 +375,14 @@ function connect(room){
  if(m.walls){({id,walls,code,solo,parts:pieces}=m);lastA=camA=a=id?PI:0;lastB=camB=b=0;eye=[0,1.52,id?-13:13];$('room').textContent=solo?'標的：移動':code;home.hidden=true;ui.hidden=false;$('error').textContent='';return}
  if(state&&m.ps[id].hits>state.ps[id].hits)damage=performance.now()
  if(state&&m.ps[1-id].hits>state.ps[1-id].hits)flash=performance.now()
+ if(m.geo)walls=m.geo
+ let rival=m.ps[1-id],previous=state?.ps[1-id]
+ rival.stride=previous&&hypot(...sub(previous.p,rival.p))>.008?.066*sin(clock*.012):0
  receive(m,performance.now());state=m;let p=m.ps[id],q=m.ps[1-id]
  let status=x=>x.out||((x.leak?'漏出 '+(100*x.leak).toFixed(1)+'%/秒':'安定')+(x.lost.length?'　欠損 '+x.lost.join('・'):x.last?'　'+x.last+'穿孔':''))
  $('status').textContent='自分　残存トリオン '+Math.ceil(100*p.reserve)+'%　'+status(p)+'\n相手　'+status(q)+'　｜ '+p.score+' – '+q.score
  $('msg').textContent=!m.ready?'相手の参加待ち　'+code:p.out?p.out+'　緊急脱出':q.out?'相手の'+q.out+'　勝利':''
- if(performance.now()>toast)$('tip').textContent=charge?($('skill').selectedIndex===4?'防御中':4**Math.floor(p.charge/2)+' 個　握るか離して発射'):detect?(hand.length?'振って握ると発射':'手を映してください'):'長押しして離す'
+ if(performance.now()>toast)$('tip').textContent=charge?($('skill').selectedIndex===4?'防御中':8**Math.min(3,Math.floor(p.charge/2))+' 個　握るか離して発射'):detect?(hand.length?'振って握ると発射':'手を映してください'):'長押しして離す'
  for(const [p,k,radius] of m.events)effects.push({p,k,radius:radius||3.6,t:performance.now()})
  }
  s.onclose=()=>{if(s!==ws)return;ws=null;if(!$('error').textContent||$('error').textContent==='接続中…')$('error').textContent='接続が切れました。もう一度お試しください';leave()}
