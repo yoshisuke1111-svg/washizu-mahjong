@@ -83,23 +83,53 @@ function palmAxes(h){
  x=unit(x);z=unit(z)
  return [x,cross3(z,x),z]
 }
-let lastPalm=null
-function volley(center,n,ax,age,own){
- let side=2**n,t=clock*.001,origin=view(center)
- if(origin[2]<.06)return
- let palm=null
- if(state){
- palm=palmAxes(own?shownHand:state.ps[1-id].hand)
- if(own){if(palm&&grip<1)lastPalm=palm;palm=lastPalm||palm}
- }
- let base=palm?palm.map(v=>from([0,0,0],ax,v)):ax
- let rot=axes(state?.ready ? .55:.58+.38*sin(t*.68),state?.ready ? .38:.44+.18*cos(t*.84))
- let basis=rot.map(([x,y,z])=>from([0,0,0],base,[x,y,-z]))
- let span=Math.min(.105*Math.max(1,n),.72*origin[2]*Math.min(W,H)/F)
- let gap=n?span/side:0,edge=.0861/side**.82
+let lastPalm=null,handSign=0,palmVotes=0
+// Legacy Hands assumes mirrored selfie input. The video passed to send() is unmirrored.
+// Local axes are screen-right, screen-up, camera-forward. 17-5 cross 9-0
+// points out of the anatomical right palm, into the left palm.
+function identifyPalm(result){
+ let h=result.multiHandedness?.[0]
+ h=h?.classification?.[0]||h
+ let sign=h?.label==='Left'?1:h?.label==='Right'?-1:0
+ if(!sign||h.score<.58||charge&&handSign)return
+ palmVotes=cl(palmVotes+sign,-4,4)
+ if(Math.abs(palmVotes)>=2)handSign=Math.sign(palmVotes)
+}
+function loseHand(){
+ hand=[];shownHand=[];handSign=0;palmVotes=0;cancelCharge()
+}
+function palmLayout(coords,sign,n,age,mirror){
+ let axesNow=palmAxes(coords)
+ if(axesNow&&grip<1)lastPalm=axesNow
+ let frame=lastPalm||axesNow
+ if(!frame||!sign)return null
+ let points=Array.from({length:21},(_,i)=>coords.slice(3*i,3*i+3))
+ let knuckles=[5,9,13,17].reduce((v,i)=>add(v,points[i],.25),[0,0,0])
+ let anchor=lerp(points[0],knuckles,.56)
+ let normal=frame[2].map(v=>v*sign)
+ let basis=axes(.55,.38).map(([x,y,z])=>from([0,0,0],frame,[x,y,-z]))
+ let side=2**n,gap=n?.105*n/side:0,edge=.0861/side**.82
  let f=n?1-.32*(1-cl((age-2*n)/.42,0,1))**3:1
- if(own&&state)source=[center,basis,side,gap,f,edge]
- drawCluster(center,basis,side,gap,f,edge)
+ // Support distance of the rotated outer box along the palm normal.
+ let half=(edge+(side-1)*gap)/2
+ let extent=half*basis.reduce((s,v)=>s+Math.abs(dot(v,normal)),0)
+ let palmSkin=Math.max(...[0,5,9,13,17].map(i=>dot(sub(points[i],anchor),normal)))
+ let center=add(anchor,normal,extent+palmSkin+.073)
+ // A single translation keeps the palm-to-cluster offset exact at screen edges.
+ let bounds=points.slice()
+ for(let i=0;i<8;i++)bounds.push(from(center,basis,[0,1,2].map(j=>(i>>j&1)?half:-half)))
+ let slope=[.455*W/F,.37*H/F]
+ let lo=slope.map((s,j)=>Math.max(...bounds.map(p=>-s*p[2]-p[j]+.012)))
+ let hi=slope.map((s,j)=>Math.min(...bounds.map(p=>s*p[2]-p[j]-.012)))
+ let dz=Math.max(0,.145-Math.min(...bounds.map(p=>p[2])),...slope.map((s,j)=>(lo[j]-hi[j])/(2*s)))
+ let shift=[...slope.map((s,j)=>cl(0,lo[j]-s*dz,hi[j]+s*dz)),dz]
+ let reflect=([x,y,z])=>[mirror?-x:x,y,z]
+ return {hand:points.flatMap(p=>add(p,shift)),center:reflect(add(center,shift)),basis:basis.map(reflect),side,gap,f,edge}
+}
+function previewCube(center,ax){
+ let t=clock*.001
+ let basis=axes(.58+.38*sin(t*.68),.44+.18*cos(t*.84)).map(([x,y,z])=>from([0,0,0],ax,[x,y,-z]))
+ drawCluster(center,basis,1,0,1,.0861)
 }
 function drawCluster(center,basis,side,gap,f,edge){
  let n=Math.log2(side),span=n?side*gap:.105
@@ -167,6 +197,7 @@ function glove(p,ax,coords,own){
  if(coords?.length===63)pts=pts.map((_,i)=>coords.slice(3*i,3*i+3))
  if(own&&state.ps[id].lost.includes("右前腕"))pts.forEach(q=>q[0]*=-1);let joints=pts.map(q=>from(p,ax,q)),vs=joints.map(view)
  if(vs.some(q=>q[2]<.07))return joints
+ let surface=palmAxes(coords),facing=surface?-handSign*surface[2][2]:0
  let P=vs.map(screen),z=vs[0][2],scale=F/z,elbow=own?[P[0][0]+.17*scale,P[0][1]+.22*scale]:screen(view(from(p,ax,[.27,-.35,.04])))
  queue.push([z,()=>{
  c.save();c.lineJoin='round'
@@ -182,12 +213,18 @@ function glove(p,ax,coords,own){
  for(let i=j;i<j+3;i++){
  let k=i-j,r=(j===1?.012:j===17?.0086:.0099)*F/vs[i][2]
  segment(P[i],P[i+1],r*(1-.1*k),r*(.93-.1*k),skin,'#83473e99')
- if(k===2){let tip=P[i+1];segment(lerp(P[i],tip,.53),lerp(P[i],tip,.87),r*.47,r*.44,['#e59884','#ffd5b9','#fff2d8'])}
+ if(k===2&&facing<-.12){let tip=P[i+1];segment(lerp(P[i],tip,.53),lerp(P[i],tip,.87),r*.47,r*.44,['#e59884','#ffd5b9','#fff2d8'])}
  }}
  for(let j of [5,9,13,17])finger(j)
  patch(palm,shade(P[9],w,[spread>.4?'#dffff9':'#ffe0ba','#ffc197','#c6715e']))
  for(let j of [5,9,13,17])segment(lerp(w,P[j],.18),P[j],.013*scale,.0105*scale,skin)
  patch([left,...[5,9,13,17].map(i=>lerp(w,P[i],.94)),right],shade(P[9],w,['#ffcca7','#ffba94','#df896e']))
+ if(facing>.12){
+ let a=lerp(w,P[5],.66),b=lerp(w,P[17],.73),mid=lerp(a,b,.48)
+ c.strokeStyle='rgba(145,69,50,'+(.34*facing)+')';c.lineWidth=Math.max(.7,.0014*scale);c.lineCap='round'
+ c.beginPath();c.moveTo(...a);c.quadraticCurveTo(...lerp(mid,w,.22),...b)
+ c.moveTo(...lerp(w,P[5],.57));c.quadraticCurveTo(...lerp(w,mid,.78),...lerp(w,P[13],.18));c.stroke()
+ }
  segment(w,P[1],.025*scale,.018*scale,skin);finger(1)
  c.restore()
  }]);return joints
@@ -466,8 +503,19 @@ function character(p,own){
  if(!own)model(p)
  if(p.out)return
  let armless=p.lost.includes('右前腕')&&p.lost.includes('左前腕')
- let joints=own&&!armless&&shownHand.length===63?glove(pos,ax,shownHand,true):Array(21).fill(from(pos,ax,[0,-.06,.49])),k=own?$('skill').selectedIndex:p.kind
- if(own&&(armless||shownHand.length!==63)){source=null;return}
+ let k=own?$('skill').selectedIndex:p.kind
+ if(own){
+ source=null
+ if(armless||shownHand.length!==63)return
+ let layout=charge&&k!==4?palmLayout(shownHand,handSign,Math.min(3,Math.floor(p.charge/2)),p.charge,p.lost.includes('右前腕')):null
+ glove(pos,ax,layout?.hand||shownHand,true)
+ if(layout){
+ let {center,basis,side,gap,f,edge}=layout
+ source=[from(pos,ax,center),basis.map(v=>from([0,0,0],ax,v)),side,gap,f,edge]
+ drawCluster(...source)
+ }
+ if(k!==4)return
+ }
  if(!(own?charge:p.charge))return
  let center=from(pos,ax,[0,0,.83])
  if(k===4){
@@ -475,20 +523,14 @@ function character(p,own){
  poly(Array.from({length:6},(_,j)=>view(from(center,ax,[r*cos(j*PI/3),r*sin(j*PI/3),0]))),'#60fbb510','#87ffd6',7)}
  for(let i=-3;i<=3;i++)for(let j=-3;j<=3;j++){let R=own?.052:.17,x=1.5*i*R,y=(j+.5*(i%2))*1.732*R;if(hypot(x,y)<5*R)poly(Array.from({length:6},(_,k)=>view(from(center,ax,[x+R*cos(k*PI/3),y+R*sin(k*PI/3),0]))),'#66efbd08','#aaffdd66')}
  return}
- if(!own&&p.cluster){let [o,B,side,gap,f,edge]=p.cluster
- drawCluster(o,B,side,gap,f,edge);return}
- let n=Math.min(3,Math.floor(p.charge/2))
- let palm=joints[9],depth=dot(sub(palm,pos),ax[2])+.125
- let x=dot(sub(palm,pos),ax[0]),y=dot(sub(palm,pos),ax[1])+.165+.006*sin(clock*.003)
- if(own){let limit=Math.max(0,.46*depth*W/F-Math.max(.055,n*.055));x=cl(x,-limit,limit);y=cl(y,-.28*depth*H/F,.28*depth*H/F)}
- center=from(pos,ax,[x,y,depth]);volley(center,n,ax,p.charge,own)
+ if(!own&&p.cluster)drawCluster(...p.cluster)
 }
 function render(t){camera(t);requestAnimationFrame(render);let baseF=F;focus=mix(focus,zoom?2.6:1,.22);F*=focus;field(t)
  if(state){let me=state.ps[id],other=state.ps[1-id];if(state.ready)character(other,false)
  flight(t)
  effects=effects.filter(e=>t-e.t<(e.k===3?1950:550));for(let e of effects.slice(-16))impact(e,t);
  flush();F=baseF;character(me,true)}flush();F=baseF
- if(!state){if(H>650){volley(from(eye,[right,up,forward],[0,(218+4*sin(t*.002))/F,1]),0,[right,up,forward],0,true);flush()}return}
+ if(!state){if(H>650){previewCube(from(eye,[right,up,forward],[0,(218+4*sin(t*.002))/F,1]),[right,up,forward]);flush()}return}
  let x=W/2+F*focus*Math.tan(aim[0]),y=H/2-F*focus*Math.tan(aim[1])
  if(aim[0]||aim[1]){c.strokeStyle='#9effee';c.lineWidth=2;c.beginPath();c.arc(x,y,9,0,7);c.stroke()}
  if(t-flash<200){c.strokeStyle='#ffce8a';c.lineWidth=3;for(let j=0;j<4;j++){let a=PI/4+j*PI/2;c.beginPath();c.moveTo(x+10*cos(a),y+10*sin(a));c.lineTo(x+18*cos(a),y+18*sin(a));c.stroke()}}
@@ -498,11 +540,11 @@ requestAnimationFrame(render)
 
 function tell(t){$('tip').textContent=t;toast=performance.now()+2600}
 function send(fire=false){if(!state||ws?.readyState!==1)return;if(fire)pauseUntil=performance.now()+80;else if(performance.now()<pauseUntil)return;ws.send(JSON.stringify({a:fire?camA+aim[0]:a,b:fire?camB+aim[1]:b,u:move[0]+(+!!key.d)-(+!!key.a),v:move[1]+(+!!key.w)-(+!!key.s),k:$('skill').selectedIndex,c:charge,fire,still,h:hand,open:grip<=-3,closed:grip>=2,frame:(charge||fire)?source:undefined}))}
-setInterval(()=>{if(hand.length&&performance.now()-lastHand>450){hand=[];cancelCharge()}send()},50)
+setInterval(()=>{if(hand.length&&performance.now()-lastHand>450){loseHand()}send()},50)
 function cancelCharge(){lastPalm=null;charge=false;source=null;grip=0;aim=[0,0];trail=[]}
 function hold(on){
  if(on===charge||!state?.ready||!detect||hand.length!==63)return
- if(on&&grip<=-3){source=null;charge=true;send();return}
+ if(on&&grip<=-3&&(handSign||$('skill').selectedIndex===4)){source=null;charge=true;send();return}
  if(!on&&grip>=2){
  charge=false
  if(source&&$('skill').selectedIndex!==4){kick=performance.now();send(true)}else send()
@@ -523,7 +565,7 @@ function connect(room){
  let status=x=>x.out||((x.leak?'漏出 '+(100*x.leak).toFixed(1)+'%/秒':'安定')+(x.lost.length?'　欠損 '+x.lost.join('・'):x.last?'　'+x.last+'穿孔':''))
  $('status').textContent='自分　残存トリオン '+Math.ceil(100*p.reserve)+'%　'+status(p)+'\n相手　'+status(q)+'　｜ '+p.score+' – '+q.score
  $('msg').textContent=!m.ready?'相手の参加待ち　'+code:p.out?p.out+'　緊急脱出':q.out?'相手の'+q.out+'　勝利':''
- if(performance.now()>toast)$('tip').textContent=charge?($('skill').selectedIndex===4?'防御中':8**Math.min(3,Math.floor(p.charge/2))+' 個　握って発射'):detect?(hand.length?'振って握ると発射':'手を映してください'):'手認識をオンにしてください'
+ if(performance.now()>toast)$('tip').textContent=charge?($('skill').selectedIndex===4?'防御中':8**Math.min(3,Math.floor(p.charge/2))+' 個　握って発射'):detect?(hand.length?(handSign?'振って握ると発射':'手首と指先を映してください'):'手を映してください'):'手認識をオンにしてください'
  for(const [p,k,radius,normal] of m.events)effects.push({p,k,normal,radius:radius||3.6,t:performance.now()})
  }
  s.onclose=()=>{if(s!==ws)return;ws=null;if(!$('error').textContent||$('error').textContent==='接続中…')$('error').textContent='接続が切れました。もう一度お試しください';leave()}
@@ -543,10 +585,11 @@ drag(can,e=>touch=e,steer,()=>touch=null)
 
 $('gyro').onclick=async()=>{try{if(!window.DeviceOrientationEvent)throw 1;if(!motion&&DeviceOrientationEvent.requestPermission&&await DeviceOrientationEvent.requestPermission()!=='granted')throw 1;motion=!motion;base=null;$('gyro').textContent=motion?'視点 ON':'ジャイロ';if(motion)setTimeout(()=>{if(motion&&!base)tell('センサー未検出。スワイプ可能')},2400)}catch{tell('傾きセンサーが使えません')}}
 addEventListener('deviceorientation',e=>{if(!motion||e.alpha==null||e.beta==null||e.gamma==null)return;let A=e.alpha*PI/180,B=e.beta*PI/180,G=e.gamma*PI/180,x=-cos(A)*sin(G)-sin(A)*sin(B)*cos(G),y=-sin(A)*sin(G)+cos(A)*sin(B)*cos(G),z=-cos(B)*cos(G),yaw=Math.atan2(x,y),pitch=Math.asin(cl(z,-1,1));if(base){let da=yaw-base[0];a+=Math.atan2(sin(da),cos(da));b=cl(b+pitch-base[1],-1.35,1.35)}base=[yaw,pitch]})
-function stopCam(){detect=false;stream?.getTracks().forEach(t=>t.stop());video.srcObject=null;hand=[];cancelCharge();$('sensor').textContent='手認識を開始'}
+function stopCam(){detect=false;stream?.getTracks().forEach(t=>t.stop());video.srcObject=null;loseHand();$('sensor').textContent='手認識を開始'}
 let lastHand=0,serial=0
-function read(r){if(!detect)return;let L=r.multiHandLandmarks?.[0];if(!L||L.length!==21){hand=[];cancelCharge();return}
- if(performance.now()-lastHand>450)cancelCharge()
+function read(r){if(!detect)return;let L=r.multiHandLandmarks?.[0];if(!L||L.length!==21){loseHand();return}
+ if(performance.now()-lastHand>450)loseHand()
+ identifyPalm(r)
  lastHand=performance.now();let ratio=video.videoWidth/video.videoHeight,Q=L.map(p=>[p.x*ratio,-p.y,p.z*ratio]),len=(i,j)=>hypot(...sub(Q[i],Q[j])),s=.084/Math.max(.075,len(5,17),.86*len(0,9)),wrist=[cl((L[0].x-.5)*.46,-.19,.19),cl((.5-L[0].y)*.45,-.22,.09),cl(s*.75,.32,.59)]
  let next=Q.flatMap(p=>add(wrist,sub(p,Q[0]),s).map(x=>+x.toFixed(3)))
  hand=hand.length?hand.map((x,i)=>.38*x+.62*next[i]):next
@@ -563,7 +606,7 @@ $('sensor').onclick=async()=>{if(detect){stopCam();return}let token=++serial;det
  try{let media=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:640}},audio:false});if(!detect||token!==serial){media.getTracks().forEach(t=>t.stop());return}stream=media;video.srcObject=media;await video.play()
  const src='https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/'
  if(!window.Hands)await new Promise((ok,fail)=>{let script=document.createElement('script');script.src=src+'hands.js';script.onload=ok;script.onerror=fail;document.head.append(script)})
- if(!tracker){tracker=new Hands({locateFile:f=>src+f});tracker.setOptions({maxNumHands:1,modelComplexity:1,minDetectionConfidence:.55,minTrackingConfidence:.52});tracker.onResults(read)}
+ if(!tracker){tracker=new Hands({locateFile:f=>src+f});tracker.setOptions({selfieMode:false,maxNumHands:1,modelComplexity:1,minDetectionConfidence:.55,minTrackingConfidence:.52});tracker.onResults(read)}
  while(detect&&token===serial){await tracker.send({image:video});if(detect)$('sensor').textContent='手認識 ON';await new Promise(r=>setTimeout(r,24))}
  }catch{if(detect&&token===serial){stopCam();tell('カメラの許可を確認して、手認識を再試行してください')}}}
 document.onvisibilitychange=()=>{if(document.hidden){stopCam();key={};move=[0,0];send()}}
